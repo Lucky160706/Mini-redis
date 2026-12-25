@@ -4,24 +4,31 @@
 #include <string>
 #include <vector>
 
+#include "../storage/store.hpp"
+
 namespace miniredis {
 
 // Executes a command and generates a RESP-encoded response.
 //
 // Parameters:
 //   - args: The command name followed by its arguments.
+//   - store: The shared key-value storage.
 //
 // Requires:
 //   - Nothing.
 //
 // Modifies:
-//   - Nothing.
+//   - May inser or update key-value pairs
 //
 // Ensures:
-//   - Returns a RESP Simple String for PING.
-//   - Returns a RESP Bulk String for ECHO.
+//   - PING: Returns a RESP Simple String containing "PONG".
+//   - ECHO: Returns the provided message as a RESP Bulk String.
+//   - SET: Inserts or overwrites the key-value pair and returns
+//     a RESP Simple String containing "OK".
+//   - GET: Returns the stored value as a RESP Bulk String,
+//     or a RESP Null Bulk String if the key does not exist.
 //   - Returns a RESP error for invalid or unknown commands.
-std::string execute_command(const std::vector<std::string>& args);
+std::string execute_command(const std::vector<std::string>& args, Store& store);
 
 }  // namespace miniredis
 
