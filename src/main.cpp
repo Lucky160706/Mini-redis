@@ -1,20 +1,24 @@
-#include <sys/socket.h>
-#include <unistd.h>
 
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
 
+#include "commands/command.hpp"
 #include "network/socket.hpp"
+#include "protocol/resp.hpp"
 
 constexpr std::uint16_t kPort = 6379;
 constexpr int kBacklog = 16;
-constexpr char kPong[] = "+PONG\r\n";
 constexpr std::size_t kBufferSize = 1024;
 
 // Processes requests from a connected client.
-void handle_client(const miniredis::Socket& client);
+void handle_client(miniredis::Socket client);
 
 // Initializes the TCP server and accepts incoming connections.
 int main() {
@@ -46,36 +50,54 @@ int main() {
 
   std::fprintf(stderr, "Listening on port %d\n", static_cast<int>(kPort));
 
-  // Accept a client connection.
-  miniredis::Socket client = server.accept();
+  // Continuously accept incoming client connections.
+  while (true) {
+    miniredis::Socket client = server.accept();
 
-  if (!client.is_valid()) {
-    std::perror("accept");
-    return EXIT_FAILURE;
+    if (!client.is_valid()) {
+      if (errno == EINTR) {
+        continue;
+      }
+
+      std::perror("accept");
+      return EXIT_FAILURE;
+    }
+
+    // Transfer socket ownership to a worker thread.
+    std::thread worker(handle_client, std::move(client));
+
+    // Allow the worker to execute independently.
+    worker.detach();
   }
-
-  // Process requests until the client disconnects.
-  handle_client(client);
-
-  return EXIT_SUCCESS;
 }
 
-void handle_client(const miniredis::Socket& client) {
+void handle_client(miniredis::Socket client) {
   char buffer[kBufferSize];
 
   while (true) {
-    ssize_t bytes_received = client.receive(buffer, sizeof(buffer));
+    const ssize_t bytes_received = client.receive(buffer, sizeof(buffer));
 
     if (bytes_received == 0) {
       break;
     }
 
     if (bytes_received == -1) {
+      if (errno == EINTR) {
+        continue;
+      }
+
       std::perror("recv");
       break;
     }
 
-    if (!client.send_all(kPong)) {
+    const std::string request(buffer, bytes_received);
+
+    const std::vector<std::string> args =
+        miniredis::resp::parse_request(request);
+
+    const std::string response = miniredis::execute_command(args);
+
+    if (!client.send_all(response)) {
       std::fprintf(stderr, "Failed to send PONG response.\n");
       break;
     }

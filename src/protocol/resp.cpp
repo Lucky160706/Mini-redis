@@ -1,0 +1,41 @@
+#include "resp.hpp"
+
+namespace miniredis::resp {
+
+// Decodes a RESP request into command arguments.
+std::vector<std::string> parse_request(const std::string& request) {
+  std::vector<std::string> args;
+
+  std::size_t pos = 0;
+
+  std::size_t line_end = request.find("\r\n", pos);
+
+  // Parse the array header.
+  const int num_elements = std::stoi(request.substr(1, line_end - 1));
+
+  args.reserve(num_elements);
+
+  // Move to the first bulk string header.
+  pos = line_end + 2;
+
+  for (int i = 0; i < num_elements; ++i) {
+    // Parse the bulk string header.
+    line_end = request.find("\r\n", pos);
+    const int length = std::stoi(request.substr(pos + 1, line_end - pos - 1));
+
+    // Append the payload to args.
+    args.emplace_back(request, line_end + 2, length);
+
+    // Move pos to the next bulk string.
+    pos = line_end + length + 4;
+  }
+
+  return args;
+}
+
+// Encodes a value as a RESP bulk string.
+std::string encode_bulk_string(const std::string& value) {
+  return "$" + std::to_string(value.size()) + "\r\n" + value + "\r\n";
+}
+
+}  // namespace miniredis::resp

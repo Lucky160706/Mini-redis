@@ -1,5 +1,5 @@
-#ifndef SOCKET_H
-#define SOCKET_H
+#ifndef SOCKET_HPP
+#define SOCKET_HPP
 
 #include <cstdint>
 #include <string>
@@ -28,6 +28,9 @@ class Socket {
 
   // Prevents copy construction to preserve exclusive ownership.
   Socket(const Socket&) = delete;
+
+  // Transfer socket ownership from another object.
+  Socket(Socket&& socket) noexcept;
 
   // Prevents copy assignment to preserve exclusive ownership.
   Socket& operator=(const Socket&) = delete;
@@ -62,4 +65,4 @@ class Socket {
 
 }  // namespace miniredis
 
-#endif  // SOCKET_H
+#endif  // SOCKET_HPP

@@ -17,6 +17,8 @@ Socket::~Socket() {
   }
 }
 
+Socket::Socket(Socket&& other) noexcept : fd_(other.fd_) { other.fd_ = -1; }
+
 int Socket::fd() const { return fd_; }
 
 bool Socket::is_valid() const { return fd_ >= 0; }
