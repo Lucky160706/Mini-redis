@@ -60,4 +60,8 @@ bool Socket::send_all(const std::string& data) const {
   }
   return true;
 }
+
+ssize_t Socket::receive(char* buffer, std::size_t capacity) const {
+  return ::recv(fd_, buffer, capacity, 0);
+}
 }  // namespace miniredis

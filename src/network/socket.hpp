@@ -53,6 +53,9 @@ class Socket {
   // Sends data to the connected client.
   bool send_all(const std::string& data) const;
 
+  // Receives byte from the connected client.
+  ssize_t receive(char* buffer, std::size_t capacity) const;
+
  private:
   int fd_;  // Owned socket descriptor, or -1 if invalid.
 };

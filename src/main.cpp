@@ -8,27 +8,16 @@
 
 #include "network/socket.hpp"
 
-// Initializes the TCP server and accepts incoming connections.
-//
-// Parameters:
-//   - None.
-//
-// Requires:
-//   - The configured port is available.
-//
-// Modifies:
-//   - Creates and configures a listening socket.
-//   - Accepts and closes incoming client connections.
-//
-// Ensures:
-//   - Listens on port 6379 after successful initialization.
-//   - Returns a non-zero exit status on initialization failure
-//     or an unrecoverable accept error.
-int main() {
-  constexpr std::uint16_t kPort = 6379;
-  constexpr int kBacklog = 16;
-  constexpr char kPong[] = "+PONG\r\n";
+constexpr std::uint16_t kPort = 6379;
+constexpr int kBacklog = 16;
+constexpr char kPong[] = "+PONG\r\n";
+constexpr std::size_t kBufferSize = 1024;
 
+// Processes requests from a connected client.
+void handle_client(const miniredis::Socket& client);
+
+// Initializes the TCP server and accepts incoming connections.
+int main() {
   // Create the listening socket.
   miniredis::Socket server;
 
@@ -65,11 +54,30 @@ int main() {
     return EXIT_FAILURE;
   }
 
-  // Send the PONG response
-  if (!client.send_all(kPong)) {
-    std::fprintf(stderr, "Failed to send PONG response.\n");
-    return EXIT_FAILURE;
-  }
+  // Process requests until the client disconnects.
+  handle_client(client);
 
   return EXIT_SUCCESS;
+}
+
+void handle_client(const miniredis::Socket& client) {
+  char buffer[kBufferSize];
+
+  while (true) {
+    ssize_t bytes_received = client.receive(buffer, sizeof(buffer));
+
+    if (bytes_received == 0) {
+      break;
+    }
+
+    if (bytes_received == -1) {
+      std::perror("recv");
+      break;
+    }
+
+    if (!client.send_all(kPong)) {
+      std::fprintf(stderr, "Failed to send PONG response.\n");
+      break;
+    }
+  }
 }
