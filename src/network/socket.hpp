@@ -1,0 +1,62 @@
+#ifndef SOCKET_H
+#define SOCKET_H
+
+#include <cstdint>
+#include <string>
+
+namespace miniredis {
+
+// Represents an IPv4 TCP socket with exclusive ownership of its
+// underlying file descriptor.
+//
+// The socket automatically releases its descriptor when destroyed.
+// Copying is disabled to prevent multiple ownership.
+//
+// Invariants:
+//   - fd_ >= 0 if the object owns a valid socket descriptor.
+//   - fd_ == -1 if socket creation failed.
+class Socket {
+ public:
+  // Creates an IPv4 TCP socket.
+  Socket();
+
+  // Takes ownership of an existing socket descriptor.
+  explicit Socket(int fd);
+
+  // Releases the owned socket descriptor if valid.
+  ~Socket();
+
+  // Prevents copy construction to preserve exclusive ownership.
+  Socket(const Socket&) = delete;
+
+  // Prevents copy assignment to preserve exclusive ownership.
+  Socket& operator=(const Socket&) = delete;
+
+  // Returns the underlying socket descriptor.
+  int fd() const;
+
+  // Checks whether the socket owns a valid descriptor.
+  bool is_valid() const;
+
+  // Enables address reuse before binding the socket.
+  bool enable_reuse_address();
+
+  // Binds the socket to a local IPv4 port.
+  bool bind(std::uint16_t port);
+
+  // Starts listening for incoming client connections.
+  bool listen(int backlog);
+
+  // Accepts an incoming client connection.
+  Socket accept() const;
+
+  // Sends data to the connected client.
+  bool send_all(const std::string& data) const;
+
+ private:
+  int fd_;  // Owned socket descriptor, or -1 if invalid.
+};
+
+}  // namespace miniredis
+
+#endif  // SOCKET_H
