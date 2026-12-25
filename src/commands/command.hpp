@@ -1,6 +1,8 @@
 #ifndef COMMAND_HPP
 #define COMMAND_HPP
 
+#include <cctype>
+#include <chrono>
 #include <string>
 #include <vector>
 

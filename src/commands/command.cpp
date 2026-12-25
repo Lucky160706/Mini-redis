@@ -18,6 +18,26 @@ std::string execute_command(const std::vector<std::string>& args,
   } else if (command == "SET" && args.size() == 3) {
     store.set(args[1], args[2]);
     return "+OK\r\n";
+  } else if (command == "SET" && args.size() == 5) {
+    std::string option = args[3];
+
+    // Normalize the expiration option.
+    for (char& ch : option) {
+      ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    }
+
+    const auto ttl = std::stoll(args[4]);
+
+    if (args[3] == "PX") {
+      // Converts to milliseconds.
+      store.set(args[1], args[2], std::chrono::milliseconds(ttl));
+    } else if (args[3] == "EX") {
+      store.set(args[1], args[2], std::chrono::seconds(ttl));
+    } else {
+      return "-ERR syntax error\r\n";
+    }
+
+    return "+OK\r\n";
   } else if (command == "GET" && args.size() == 2) {
     const auto value = store.get(args[1]);
 
