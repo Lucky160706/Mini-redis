@@ -38,6 +38,22 @@ std::vector<std::string> parse_request(const std::string& request);
 //   - Preserves the original payload bytes.
 std::string encode_bulk_string(const std::string& value);
 
+// Encodes an integer as a RESP integer.
+//
+// Parameters:
+//   - value: The signed integer to encode.
+//
+// Requires:
+//   - Nothing.
+//
+// Modifies:
+//   - Nothing.
+//
+// Ensures:
+//   - Returns a valid RESP integer representing value.
+//   - Preserves the original integer's sign and magnitude.
+std::string encode_integer(int64_t value);
+
 }  // namespace miniredis::resp
 
 #endif  // RESP_HPP

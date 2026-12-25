@@ -2,10 +2,12 @@
 #define STORE_HPP
 
 #include <chrono>
+#include <deque>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <variant>
 
 namespace miniredis {
 
@@ -51,16 +53,41 @@ class Store {
   //   - Performs the operation atomically.
   std::optional<std::string> get(const std::string& key);
 
+  // Appends an element to the end of a list.
+  //
+  // Parameters:
+  //   - key: The key identifying the list.
+  //   - element: The string to append.
+  //
+  // Requires:
+  //   - The key is missing or contains a list.
+  //
+  // Modifies:
+  //   - The underlying key-value storage.
+  //
+  // Ensures:
+  //   - Creates a new list if the key does not exist.
+  //   - Appends the element to the end of the list.
+  //   - Returns the number of elements after insertion.
+  //   - Performs the operation atomically.
+  std::size_t rpush(const std::string& key, const std::string& element);
+
  private:
   using Clock = std::chrono::steady_clock;
 
+  // Represents an ordered collection of strings.
+  using List = std::deque<std::string>;
+
+  // Represents a supported Redis value type.
+  using Value = std::variant<std::string, List>;
+
   // Represents a stored value and its optional expiration time.
   struct Entry {
-    // The stored string value.
-    std::string value;
+    Value value;  // The stored string value.
 
-    // The expiration deadline, or std::nulloopt for persistent keys.
-    std::optional<Clock::time_point> expires_at;
+    std::optional<Clock::time_point>
+        expires_at;  // The expiration deadline, or std::nulloopt for
+                     // persistent keys.
   };
 
   // Maps keys to their stored values.

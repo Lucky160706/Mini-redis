@@ -2,7 +2,6 @@
 
 namespace miniredis::resp {
 
-// Decodes a RESP request into command arguments.
 std::vector<std::string> parse_request(const std::string& request) {
   std::vector<std::string> args;
 
@@ -33,9 +32,12 @@ std::vector<std::string> parse_request(const std::string& request) {
   return args;
 }
 
-// Encodes a value as a RESP bulk string.
 std::string encode_bulk_string(const std::string& value) {
   return "$" + std::to_string(value.size()) + "\r\n" + value + "\r\n";
+}
+
+std::string encode_integer(int64_t value) {
+  return ":" + std::to_string(value) + "\r\n";
 }
 
 }  // namespace miniredis::resp

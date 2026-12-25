@@ -13,11 +13,14 @@ std::string execute_command(const std::vector<std::string>& args,
 
   if (command == "PING") {
     return "+PONG\r\n";
+
   } else if (command == "ECHO" && args.size() == 2) {
     return resp::encode_bulk_string(args[1]);
+
   } else if (command == "SET" && args.size() == 3) {
     store.set(args[1], args[2]);
     return "+OK\r\n";
+
   } else if (command == "SET" && args.size() == 5) {
     std::string option = args[3];
 
@@ -38,6 +41,7 @@ std::string execute_command(const std::vector<std::string>& args,
     }
 
     return "+OK\r\n";
+
   } else if (command == "GET" && args.size() == 2) {
     const auto value = store.get(args[1]);
 
@@ -45,6 +49,11 @@ std::string execute_command(const std::vector<std::string>& args,
       return "$-1\r\n";
     }
     return resp::encode_bulk_string(*value);
+
+  } else if (command == "RPUSH" && args.size() == 3) {
+    const std::size_t list_length = store.rpush(args[1], args[2]);
+
+    return resp::encode_integer(static_cast<std::int64_t>(list_length));
   }
 
   return "-ERR unknown command\r\n";

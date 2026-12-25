@@ -1,6 +1,7 @@
 #include "store.hpp"
 
 #include <utility>
+#include <variant>
 
 namespace miniredis {
 
@@ -33,7 +34,28 @@ std::optional<std::string> Store::get(const std::string& key) {
     return std::nullopt;
   }
 
-  return entry.value;
+  if (const auto* value = std::get_if<std::string>(&entry.value)) {
+    return *value;
+  }
+
+  return std::nullopt;
+}
+
+std::size_t Store::rpush(const std::string& key, const std::string& element) {
+  std::lock_guard lk(mutex_);
+
+  if (!data_.contains(key)) {
+    data_[key] = Entry{List{}, std::nullopt};
+  }
+
+  auto& entry = data_[key];
+
+  if (auto* list = std::get_if<List>(&entry.value)) {
+    list->push_back(element);
+    return list->size();
+  }
+
+  return 0;
 }
 
 }  // namespace miniredis
