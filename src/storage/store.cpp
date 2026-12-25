@@ -1,11 +1,12 @@
 #include "store.hpp"
 
+#include <cstdint>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace miniredis {
 
-// Inserts or overwrites a key-value pair.
 void Store::set(const std::string& key, const std::string& value,
                 std::optional<std::chrono::milliseconds> ttl) {
   std::lock_guard<std::mutex> lk(mutex_);
@@ -17,11 +18,10 @@ void Store::set(const std::string& key, const std::string& value,
   data_[key] = std::move(entry);
 }
 
-// Retrieves a stored value or returns std::nullopt.
 std::optional<std::string> Store::get(const std::string& key) {
   std::lock_guard lk(mutex_);
 
-  const auto it = data_.find(key);
+  auto it = data_.find(key);
 
   if (it == data_.end()) {
     return std::nullopt;
@@ -45,11 +45,11 @@ std::size_t Store::rpush(const std::string& key,
                          std::span<const std::string> elements) {
   std::lock_guard lk(mutex_);
 
-  if (!data_.contains(key)) {
-    data_[key] = Entry{List{}, std::nullopt};
-  }
+  // Insert an empty list if the key is missing; otherwise,
+  // keep the existing entry.
+  auto [it, _] = data_.emplace(key, Entry{List{}, std::nullopt});
 
-  auto& entry = data_[key];
+  auto& entry = it->second;
 
   if (auto* list = std::get_if<List>(&entry.value)) {
     for (const auto& element : elements) {
@@ -59,6 +59,33 @@ std::size_t Store::rpush(const std::string& key,
   }
 
   return 0;
+}
+
+std::vector<std::string> Store::lrange(const std::string& key,
+                                       std::int64_t start, std::int64_t stop) {
+  std::lock_guard lk(mutex_);
+
+  const auto it = data_.find(key);
+
+  if (it == data_.end()) {
+    return {};
+  }
+
+  const auto& entry = it->second;
+
+  if (auto* list = std::get_if<List>(&entry.value)) {
+    const std::int64_t length = static_cast<std::int64_t>(list->size());
+    if (start < 0 || stop < 0 || start >= length || start > stop) {
+      return {};
+    }
+
+    stop = std::min(length - 1, stop);
+
+    return std::vector<std::string>(list->begin() + start,
+                                    list->begin() + stop + 1);
+  }
+
+  return {};
 }
 
 }  // namespace miniredis

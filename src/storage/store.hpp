@@ -83,6 +83,29 @@ class Store {
   std::size_t rpush(const std::string& key,
                     std::span<const std::string> elements);
 
+  // Retrieves a range of elements from a list.
+  //
+  // Parameters:
+  //   - key: The key identifying the list.
+  //   - start: The inclusive starting index.
+  //   - stop: The inclusive ending index.
+  //
+  // Requires:
+  //   - start and stop are non-negative.
+  //   - The key is missing or contains a list.
+  //
+  // Modifies:
+  //   - Nothing.
+  //
+  // Ensures:
+  //   - Returns the elements within the requested range in order.
+  //   - Returns an empty vector if the key does not exist.
+  //   - Returns an empty vector if start exceeds the valid range.
+  //   - Returns an empty vector if start is greater than stop.
+  //   - Treats an out-of-range stop as the last element.
+  std::vector<std::string> lrange(const std::string& key, std::int64_t start,
+                                  std::int64_t stop);
+
  private:
   // Represents a stored value and its optional expiration time.
   struct Entry {

@@ -55,6 +55,13 @@ std::string execute_command(const std::vector<std::string>& args,
     const std::size_t list_length = store.rpush(args[1], elements);
 
     return resp::encode_integer(static_cast<int64_t>(list_length));
+
+  } else if (command == "LRANGE" && args.size() == 4) {
+    int64_t start = static_cast<int64_t>(std::stoll(args[2]));
+    int64_t end = static_cast<int64_t>(std::stoll(args[3]));
+    std::vector<std::string> values = store.lrange(args[1], start, end);
+
+    return resp::encode_array(values);
   }
 
   return "-ERR unknown command\r\n";

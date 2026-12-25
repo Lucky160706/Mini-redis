@@ -40,4 +40,14 @@ std::string encode_integer(int64_t value) {
   return ":" + std::to_string(value) + "\r\n";
 }
 
+std::string encode_array(const std::vector<std::string>& values) {
+  std::string encoded_str = "*" + std::to_string(values.size()) + "\r\n";
+
+  for (const std::string& value : values) {
+    encoded_str += encode_bulk_string(value);
+  }
+
+  return encoded_str;
+}
+
 }  // namespace miniredis::resp

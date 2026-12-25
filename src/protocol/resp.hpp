@@ -54,6 +54,23 @@ std::string encode_bulk_string(const std::string& value);
 //   - Preserves the original integer's sign and magnitude.
 std::string encode_integer(int64_t value);
 
+// Encodes a sequence of strings as a RESP array.
+//
+// Parameters:
+//   - values: The strings to encode.
+//
+// Requires:
+//   - Nothing.
+//
+// Modifies:
+//   - Nothing.
+//
+// Ensures:
+//   - Returns a valid RESP array of bulk strings.
+//   - Preserves the original element order.
+//   - Returns "*0\r\n" if values is empty.
+std::string encode_array(const std::vector<std::string>& values);
+
 }  // namespace miniredis::resp
 
 #endif  // RESP_HPP
