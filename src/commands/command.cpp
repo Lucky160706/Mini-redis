@@ -50,10 +50,11 @@ std::string execute_command(const std::vector<std::string>& args,
     }
     return resp::encode_bulk_string(*value);
 
-  } else if (command == "RPUSH" && args.size() == 3) {
-    const std::size_t list_length = store.rpush(args[1], args[2]);
+  } else if (command == "RPUSH" && args.size() >= 3) {
+    const auto elements = std::span<const std::string>(args).subspan(2);
+    const std::size_t list_length = store.rpush(args[1], elements);
 
-    return resp::encode_integer(static_cast<std::int64_t>(list_length));
+    return resp::encode_integer(static_cast<int64_t>(list_length));
   }
 
   return "-ERR unknown command\r\n";

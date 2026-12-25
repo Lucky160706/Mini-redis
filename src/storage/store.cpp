@@ -41,7 +41,8 @@ std::optional<std::string> Store::get(const std::string& key) {
   return std::nullopt;
 }
 
-std::size_t Store::rpush(const std::string& key, const std::string& element) {
+std::size_t Store::rpush(const std::string& key,
+                         std::span<const std::string> elements) {
   std::lock_guard lk(mutex_);
 
   if (!data_.contains(key)) {
@@ -51,7 +52,9 @@ std::size_t Store::rpush(const std::string& key, const std::string& element) {
   auto& entry = data_[key];
 
   if (auto* list = std::get_if<List>(&entry.value)) {
-    list->push_back(element);
+    for (const auto& element : elements) {
+      list->push_back(element);
+    }
     return list->size();
   }
 
