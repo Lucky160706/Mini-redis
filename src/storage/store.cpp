@@ -74,8 +74,22 @@ static bool is_stream_id_less(const StreamId& lhs, const StreamId& rhs);
 static ResolveIdResult resolve_stream_id(const StreamIdSpec& spec,
                                          const StreamId* last_id);
 
-// Parses a range ID, using the default sequence if omitted.
-// Returns std::nullopt if the ID is invalid.
+// Parses a stream ID used as an inclusive range boundary.
+//
+// Parameters:
+//   - id: The range ID to parse. Supported formats are:
+//       "milliseconds-sequence": A complete stream ID.
+//       "milliseconds": A stream ID with an omitted sequence.
+//       "-": The minimum possible stream ID.
+//       "+": The maximum possible stream ID.
+//   - default_sequence: The sequence number to use when omitted.
+//
+// Ensures:
+//   - Returns the parsed StreamId for a valid ID.
+//   - Returns {0, 0} if id is "-".
+//   - Returns {UINT64_MAX, UINT64_MAX} if id is "+".
+//   - Uses default_sequence only when the sequence is omitted.
+//   - Returns std::nullopt if the ID is malformed or out of range.
 static std::optional<StreamId> parse_range_id(std::string_view id,
                                               std::uint64_t default_sequence);
 
@@ -654,6 +668,12 @@ static std::uint64_t current_unix_time_ms() {
 
 static std::optional<StreamId> parse_range_id(std::string_view id,
                                               std::uint64_t default_sequence) {
+  if (id == "-") {
+    return StreamId{0, 0};
+  } else if (id == "+") {
+    return StreamId{UINT64_MAX, UINT64_MAX};
+  }
+
   if (id.find('-') != std::string_view::npos) {
     return parse_stream_id(id);
   }
