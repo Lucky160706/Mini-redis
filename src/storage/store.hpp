@@ -22,6 +22,9 @@ enum class XAddError { WRONG_TYPE, INVALID_ID, ZERO_ID, ID_NOT_INCREASING };
 // Represents a stream query error.
 enum class XRangeError { WRONG_TYPE, INVALID_ID };
 
+// Represents possible errors during a stream read.
+enum class XReadError { WRONG_TYPE, INVALID_ID };
+
 using Clock = std::chrono::steady_clock;
 
 // Represents an ordered sequence of field-value pairs.
@@ -45,9 +48,6 @@ struct StreamEntry {
   StreamFields fields;
 };
 
-// Represents the result of a stream range query.
-using XRangeResult = std::variant<std::vector<StreamEntry>, XRangeError>;
-
 // Stores stream entries in insertion order.
 using Stream = std::vector<StreamEntry>;
 
@@ -57,7 +57,14 @@ using List = std::deque<std::string>;
 // Represents a supported Redis value type.
 using Value = std::variant<std::string, List, Stream>;
 
+// Represents the inserted stream ID or an XADD error.
 using XAddResult = std::variant<std::string, XAddError>;
+
+// Represents the result of a stream range query.
+using XRangeResult = std::variant<Stream, XRangeError>;
+
+// Represents matching stream entries or a stream read error.
+using XReadResult = std::variant<Stream, XReadError>;
 
 using ResolveIdResult = std::variant<StreamId, XAddError>;
 
@@ -322,6 +329,22 @@ class Store {
   //   - Does not remove or modify stored stream entries.
   XRangeResult xrange(const std::string& key, std::string_view start,
                       std::string_view end);
+
+  // Retrieves stream entries strictly greater than the specified ID.
+  //
+  // Parameters:
+  //   - key: The stream key.
+  //   - id: The exclusive lower ID boundary.
+  //
+  // Ensures:
+  //   - Returns copies of entries with IDs greater than id.
+  //   - Returns entries in increasing ID order.
+  //   - Returns an empty vector if the key does not exist.
+  //   - Returns an empty vector if no entries match.
+  //   - Returns WRONG_TYPE if the key contains a non-stream value.
+  //   - Returns INVALID_ID if the ID is invalid.
+  //   - Does not modify stored stream entries.
+  XReadResult xread(const std::string& key, std::string_view id);
 
  private:
   // Represents a stored value and its optional expiration time.

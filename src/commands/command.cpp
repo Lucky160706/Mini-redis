@@ -31,6 +31,7 @@ enum class CommandType {
   TYPE,
   XADD,
   XRANGE,
+  XREAD,
   UNKNOWN
 };
 
@@ -95,6 +96,10 @@ static std::string execute_xadd(const std::vector<std::string>& args,
 static std::string execute_xrange(const std::vector<std::string>& args,
                                   Store& store);
 
+// Executes XREAD and returns matching entries grouped by stream key.
+static std::string execute_xread(const std::vector<std::string>& args,
+                                 Store& store);
+
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
@@ -148,6 +153,9 @@ std::string execute_command(const std::vector<std::string>& args,
     case CommandType::XRANGE:
       return execute_xrange(args, store);
 
+    case CommandType::XREAD:
+      return execute_xread(args, store);
+
     case CommandType::UNKNOWN:
     default:
       return "-ERR unknown command\r\n";
@@ -199,6 +207,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::XADD;
   } else if (normalized == "XRANGE") {
     return CommandType::XRANGE;
+  } else if (normalized == "XREAD") {
+    return CommandType::XREAD;
   }
 
   return CommandType::UNKNOWN;
@@ -448,13 +458,55 @@ static std::string execute_xrange(const std::vector<std::string>& args,
            "'XRANGE' command\r\n";
   }
 
-  const auto values = store.xrange(args[1], args[2], args[3]);
+  const auto result = store.xrange(args[1], args[2], args[3]);
 
-  if (auto* stream = std::get_if<std::vector<StreamEntry>>(&values)) {
+  if (auto* stream = std::get_if<std::vector<StreamEntry>>(&result)) {
     return resp::encode_stream_entries(*stream);
   }
 
+  switch (std::get<XRangeError>(result)) {
+    case XRangeError::WRONG_TYPE:
+      return "-WRONGTYPE Operation against a key holding "
+             "the wrong kind of value\r\n";
+
+    case XRangeError::INVALID_ID:
+      return "-ERR Invalid stream ID specified as stream "
+             "command argument\r\n";
+  }
+
   return "-ERR unknown XRANGE result\r\n";
+}
+
+static std::string execute_xread(const std::vector<std::string>& args,
+                                 Store& store) {
+  if (args.size() != 4) {
+    return "-ERR wrong number of arguments for "
+           "'XREAD' command\r\n";
+  }
+
+  if (args[1] != "STREAMS" && args[1] != "streams") {
+    return "-ERR syntax error\r\n";
+  }
+
+  const std::string& key = args[2];
+
+  const auto result = store.xread(key, args[3]);
+
+  if (const auto* stream = std::get_if<Stream>(&result)) {
+    return resp::encode_stream_read(key, *stream);
+  }
+
+  switch (std::get<XReadError>(result)) {
+    case XReadError::WRONG_TYPE:
+      return "-WRONGTYPE Operation against a key holding "
+             "the wrong kind of value\r\n";
+
+    case XReadError::INVALID_ID:
+      return "-ERR Invalid stream ID specified as stream "
+             "command argument\r\n";
+  }
+
+  return "-ERR unknown XREAD result\r\n";
 }
 
 }  // namespace miniredis

@@ -482,11 +482,6 @@ XRangeResult Store::xrange(const std::string& key, std::string_view start,
   }
 
   if (const auto* stream = std::get_if<Stream>(&entry.value)) {
-    /*
-      Represents a stream query error.
-      enum class XRangeError { WRONG_TYPE, INVALID_ID };
-    */
-
     const auto parsed_start = parse_range_id(start, 0);
 
     const auto parsed_end =
@@ -516,6 +511,41 @@ XRangeResult Store::xrange(const std::string& key, std::string_view start,
   }
 
   return XRangeError::WRONG_TYPE;
+}
+
+XReadResult Store::xread(const std::string& key, std::string_view id) {
+  std::lock_guard lk(mutex_);
+
+  const auto it = data_.find(key);
+
+  if (it == data_.end()) {
+    return Stream{};
+  }
+
+  const auto& entry = it->second;
+
+  if (entry.expires_at && Clock::now() >= *entry.expires_at) {
+    data_.erase(it);
+    return Stream{};
+  }
+
+  if (const auto* stream = std::get_if<Stream>(&entry.value)) {
+    const auto parsed_start = parse_range_id(id, 0);
+
+    if (!parsed_start.has_value()) {
+      return XReadError::INVALID_ID;
+    }
+
+    auto start =
+        std::upper_bound(stream->begin(), stream->end(), *parsed_start,
+                         [](const StreamId& id, const StreamEntry& entry) {
+                           return is_stream_id_less(id, entry.id);
+                         });
+
+    return Stream(start, stream->end());
+  }
+
+  return XReadError::WRONG_TYPE;
 }
 
 static std::optional<StreamId> parse_stream_id(std::string_view id) {
