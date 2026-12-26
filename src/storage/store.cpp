@@ -138,4 +138,31 @@ std::size_t Store::llen(const std::string& key) {
   return 0;
 }
 
+// Removes and returns the first element or std::nullopt.
+std::optional<std::string> Store::lpop(const std::string& key) {
+  std::lock_guard lk(mutex_);
+
+  auto it = data_.find(key);
+
+  if (it == data_.end()) {
+    return std::nullopt;
+  }
+
+  auto& entry = it->second;
+
+  if (auto* list = std::get_if<List>(&entry.value)) {
+    if (list->empty()) {
+      return std::nullopt;
+    }
+
+    std::string first_elem = std::move(list->front());
+
+    list->pop_front();
+
+    return first_elem;
+  }
+
+  return std::nullopt;
+}
+
 }  // namespace miniredis

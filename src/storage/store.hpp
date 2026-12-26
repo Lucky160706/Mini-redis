@@ -143,6 +143,23 @@ class Store {
   //   - Returns 0 if the key does not exist.
   std::size_t llen(const std::string& key);
 
+  // Removes and returns the first element of a list.
+  //
+  // Parameters:
+  //   - key: The key identifying the list.
+  //
+  // Requires:
+  //   - The key is missing or contains a list.
+  //
+  // Modifies:
+  //   - The list associated with key, if non-empty.
+  //
+  // Ensures:
+  //   - Removes and returns the first element of the list.
+  //   - Preserves the relative order of remaining elements.
+  //   - Returns std::nullopt if the list is missing or empty.
+  std::optional<std::string> lpop(const std::string& key);
+
  private:
   // Represents a stored value and its optional expiration time.
   struct Entry {

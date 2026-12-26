@@ -26,6 +26,7 @@ enum class CommandType {
   LPUSH,
   LRANGE,
   LLEN,
+  LPOP,
   UNKNOWN
 };
 
@@ -70,6 +71,10 @@ static std::string execute_lrange(const std::vector<std::string>& args,
 static std::string execute_llen(const std::vector<std::string>& args,
                                 Store& store);
 
+// Removes the first list element and returns its RESP response.
+static std::string execute_lpop(const std::vector<std::string>& args,
+                                Store& store);
+
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
@@ -107,6 +112,9 @@ std::string execute_command(const std::vector<std::string>& args,
 
     case CommandType::LLEN:
       return execute_llen(args, store);
+
+    case CommandType::LPOP:
+      return execute_lpop(args, store);
 
     case CommandType::UNKNOWN:
     default:
@@ -149,6 +157,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::LRANGE;
   } else if (normalized == "LLEN") {
     return CommandType::LLEN;
+  } else if (normalized == "LPOP") {
+    return CommandType::LPOP;
   }
 
   return CommandType::UNKNOWN;
@@ -263,6 +273,7 @@ static std::string execute_lrange(const std::vector<std::string>& args,
   return resp::encode_array(values);
 }
 
+// Executes LLEN.
 static std::string execute_llen(const std::vector<std::string>& args,
                                 Store& store) {
   if (args.size() != 2) {
@@ -272,6 +283,18 @@ static std::string execute_llen(const std::vector<std::string>& args,
   const std::size_t list_length = store.llen(args[1]);
 
   return resp::encode_integer(static_cast<std::int64_t>(list_length));
+}
+
+// Executes LPOP.
+static std::string execute_lpop(const std::vector<std::string>& args,
+                                Store& store) {
+  if (args.size() != 2) {
+    return "-ERR wrong number of arguments\r\n";
+  }
+
+  const auto first_elem = store.lpop(args[1]);
+
+  return resp::encode_bulk_string(*first_elem);
 }
 
 }  // namespace miniredis
