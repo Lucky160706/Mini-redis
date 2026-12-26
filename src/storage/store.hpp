@@ -30,9 +30,9 @@ struct StreamId {
   std::uint64_t sequence;
 };
 
-// Represents a requested stream ID with an optional sequence number.
+// Represents a requested stream ID with an optional numeric components.
 struct StreamIdSpec {
-  std::uint64_t milliseconds;
+  std::optional<std::uint64_t> milliseconds;
   std::optional<std::uint64_t> sequence;
 };
 

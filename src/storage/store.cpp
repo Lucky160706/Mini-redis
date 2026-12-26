@@ -27,14 +27,15 @@ namespace miniredis {
 //   - Accepts "0-0" as a syntactically valid ID.
 static std::optional<StreamId> parse_stream_id(std::string_view id);
 
-// Parses an explicit or partially automatic stream ID.
+// Parses an explicit, partially automatic, or fully automatic stream ID.
 //
 // Ensures:
-//   - Accepts "milliseconds-sequence" and "milliseconds-*".
-//   - Returns a numeric sequence for an explicit ID.
-//   - Returns std::nullopt in the sequence field for '*'.
-//   - Returns std::nullopt for malformed or overflowing IDs.
-//   - Does not accept "*" as a complete ID.
+//   - Accepts "milliseconds-sequence", "milliseconds-*", and "*".
+//   - Returns numeric components for an explicit ID.
+//   - Returns std::nullopt in the sequence field for "milliseconds-*".
+//   - Returns std::nullopt in both fields for "*".
+//   - Returns std::nullopt as the function result for malformed IDs
+//     or numeric components that overflow std::uint64_t.
 static std::optional<StreamIdSpec> parse_stream_id_spec(std::string_view id);
 
 // Formats a numeric stream ID as a string.
@@ -66,12 +67,21 @@ static bool is_stream_id_less(const StreamId& lhs, const StreamId& rhs);
 //   - last_id: The latest stored ID, or nullptr if the stream is empty.
 //
 // Ensures:
-//   - Preserves the sequence number of explicit IDs.
-//   - Generates a sequence number when necessary.
-//   - Returns an ID strictly greater than 0-0 and last_id.
-//   - Returns an appropriate error if resolution fails.
+//   - Preserves explicitly provided values.
+//   - Generates missing timestamp and sequence values.
+//   - Returns an ID greater than 0-0 and last_id (if present).
+//   - Returns an XAddError if resolution fails.
 static ResolveIdResult resolve_stream_id(const StreamIdSpec& spec,
                                          const StreamId* last_id);
+
+// Returns the current Unix time in milliseconds.
+//
+// Requires:
+//   - The system clock is at or after the Unix epoch.
+//
+// Ensures:
+//   - Returns the number of milliseconds since the Unix epoch.
+static std::uint64_t current_unix_time_ms();
 
 void Store::set(const std::string& key, const std::string& value,
                 std::optional<std::chrono::milliseconds> ttl) {
@@ -468,7 +478,12 @@ static std::optional<StreamId> parse_stream_id(std::string_view id) {
 }
 
 static std::optional<StreamIdSpec> parse_stream_id_spec(std::string_view id) {
-  std::size_t dash_pos = id.find('-');
+  // Handle fully automatic IDs.
+  if (id == "*") {
+    return StreamIdSpec{std::nullopt, std::nullopt};
+  }
+
+  const std::size_t dash_pos = id.find('-');
 
   if (dash_pos == std::string_view::npos) {
     return std::nullopt;
@@ -478,6 +493,7 @@ static std::optional<StreamIdSpec> parse_stream_id_spec(std::string_view id) {
 
   const std::string_view sequence_str = id.substr(dash_pos + 1);
 
+  // Parse an explicit ID.
   if (sequence_str != "*") {
     const auto parsed_id = parse_stream_id(id);
 
@@ -488,13 +504,14 @@ static std::optional<StreamIdSpec> parse_stream_id_spec(std::string_view id) {
     return StreamIdSpec{parsed_id->milliseconds, parsed_id->sequence};
   }
 
-  // Parse the timestamp when the sequence is automatic.
+  // Parse the timestamp for "milliseconds-*".
   std::uint64_t milliseconds = 0;
 
   const auto [ptr, ec] = std::from_chars(
       milliseconds_str.data(),
       milliseconds_str.data() + milliseconds_str.size(), milliseconds);
 
+  // Reject invalid or overflowing timestamps.
   if (ec != std::errc{} ||
       ptr != milliseconds_str.data() + milliseconds_str.size()) {
     return std::nullopt;
@@ -518,23 +535,40 @@ static ResolveIdResult resolve_stream_id(const StreamIdSpec& spec,
                                          const StreamId* last_id) {
   std::uint64_t sequence = 0;
 
+  std::uint64_t milliseconds = 0;
+
+  if (spec.milliseconds.has_value()) {
+    milliseconds = *spec.milliseconds;
+  } else {
+    milliseconds = current_unix_time_ms();
+
+    // Prevent the timestamp from going backward.
+    if (last_id != nullptr) {
+      milliseconds = std::max(milliseconds, last_id->milliseconds);
+    }
+  }
+
   if (spec.sequence.has_value()) {
     // Preserve an explicitly supplied sequence number.
     sequence = *spec.sequence;
-  } else if (last_id != nullptr && spec.milliseconds < last_id->milliseconds) {
+  } else if (last_id != nullptr && milliseconds < last_id->milliseconds) {
     // Reject timestamps older than the latest entry.
     return XAddError::ID_NOT_INCREASING;
 
-  } else if (last_id != nullptr && spec.milliseconds == last_id->milliseconds) {
+  } else if (last_id != nullptr && milliseconds == last_id->milliseconds) {
+    // Prevent integer overflow
+    if (last_id->sequence == std::numeric_limits<std::uint64_t>::max()) {
+      return XAddError::ID_NOT_INCREASING;
+    }
     // Increment the sequence for the same timestamp.
     sequence = last_id->sequence + 1;
 
   } else {
     // Start a new timestamp at sequence 0, except timestamp 0.
-    sequence = (spec.milliseconds == 0) ? 1 : 0;
+    sequence = (milliseconds == 0) ? 1 : 0;
   }
 
-  const StreamId resolved_id{spec.milliseconds, sequence};
+  const StreamId resolved_id{milliseconds, sequence};
 
   // Reject the reserved minimum ID.
   if (!is_stream_id_less(StreamId{0, 0}, resolved_id)) {
@@ -548,4 +582,15 @@ static ResolveIdResult resolve_stream_id(const StreamIdSpec& spec,
 
   return resolved_id;
 }
+
+std::uint64_t current_unix_time_ms() {
+  const auto now = std::chrono::system_clock::now();
+
+  const auto milliseconds =
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          now.time_since_epoch());
+
+  return static_cast<std::uint64_t>(milliseconds.count());
+}
+
 }  // namespace miniredis
