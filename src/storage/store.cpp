@@ -55,7 +55,12 @@ std::size_t Store::rpush(const std::string& key,
     for (const auto& element : elements) {
       list->push_back(element);
     }
-    return list->size();
+
+    const std::size_t list_length = list->size();
+
+    serve_waiters_locked(key, *list);
+
+    return list_length;
   }
 
   return 0;
@@ -75,7 +80,12 @@ std::size_t Store::lpush(const std::string& key,
     for (const auto& element : elements) {
       list->push_front(element);
     }
-    return list->size();
+
+    const std::size_t list_length = list->size();
+
+    serve_waiters_locked(key, *list);
+
+    return list_length;
   }
 
   return 0;
@@ -194,6 +204,64 @@ std::vector<std::string> Store::lpop(const std::string& key,
   }
 
   return {};
+}
+
+std::optional<std::string> Store::blpop(const std::string& key) {
+  std::unique_lock<std::mutex> lk(mutex_);
+
+  const auto it = data_.find(key);
+
+  if (it != data_.end()) {
+    auto& entry = it->second;
+    auto* list = std::get_if<List>(&entry.value);
+
+    if (list == nullptr) {
+      return std::nullopt;
+    }
+
+    if (!list->empty()) {
+      std::string first_elem = std::move(list->front());
+
+      list->pop_front();
+
+      return first_elem;
+    }
+  }
+
+  // Register a waiter if the list is missing or empty.
+  std::shared_ptr<Waiter> waiter = std::make_shared<Waiter>();
+
+  waiters_[key].push_back(waiter);
+
+  // Release the mutex and wait until an element is assigned.
+  waiter->cv.wait(lk, [&waiter] { return waiter->value.has_value(); });
+
+  return waiter->value;
+}
+
+void Store::serve_waiters_locked(const std::string& key, List& list) {
+  const auto it = waiters_.find(key);
+
+  if (it == waiters_.end()) {
+    return;
+  }
+
+  auto& queue = it->second;
+
+  while (!queue.empty() && !list.empty()) {
+    auto waiter = queue.front();
+    queue.pop_front();
+
+    waiter->value = std::move(list.front());
+
+    list.pop_front();
+
+    waiter->cv.notify_one();
+  }
+
+  if (queue.empty()) {
+    waiters_.erase(it);
+  }
 }
 
 }  // namespace miniredis

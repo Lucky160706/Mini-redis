@@ -27,6 +27,7 @@ enum class CommandType {
   LRANGE,
   LLEN,
   LPOP,
+  BLPOP,
   UNKNOWN
 };
 
@@ -75,6 +76,10 @@ static std::string execute_llen(const std::vector<std::string>& args,
 static std::string execute_lpop(const std::vector<std::string>& args,
                                 Store& store);
 
+// Executes BLPOP and returns the key and removed element.
+static std::string execute_blpop(const std::vector<std::string>& args,
+                                 Store& store);
+
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
@@ -115,6 +120,9 @@ std::string execute_command(const std::vector<std::string>& args,
 
     case CommandType::LPOP:
       return execute_lpop(args, store);
+
+    case CommandType::BLPOP:
+      return execute_blpop(args, store);
 
     case CommandType::UNKNOWN:
     default:
@@ -159,6 +167,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::LLEN;
   } else if (normalized == "LPOP") {
     return CommandType::LPOP;
+  } else if (normalized == "BLPOP") {
+    return CommandType::BLPOP;
   }
 
   return CommandType::UNKNOWN;
@@ -311,6 +321,27 @@ static std::string execute_lpop(const std::vector<std::string>& args,
   }
 
   return "-ERR wrong number of arguments\r\n";
+}
+
+static std::string execute_blpop(const std::vector<std::string>& args,
+                                 Store& store) {
+  if (args.size() != 3) {
+    return "-ERR wrong number of arguments\r\n";
+  }
+
+  if (std::stoll(args[2]) != 0) {
+    return "-ERR unsupported timeout\r\n";
+  }
+
+  const std::string& key = args[1];
+
+  const auto value = store.blpop(key);
+
+  if (!value.has_value()) {
+    return "*-1\r\n";
+  }
+
+  return resp::encode_array({key, *value});
 }
 
 }  // namespace miniredis

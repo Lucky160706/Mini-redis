@@ -2,7 +2,9 @@
 #define STORE_HPP
 
 #include <chrono>
+#include <condition_variable>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -28,7 +30,7 @@ class Store {
   // Parameters:
   //   - key: The key to insert or update.
   //   - value: The value associated with the key.
-  //   - ttl: Optional lifetime in milliseconds.
+  //   - ttl: Optional lifetime in illiseconds.
   //
   // Requires:
   //   - ttl is positive if provided.
@@ -181,6 +183,44 @@ class Store {
   //     or count is zero.
   std::vector<std::string> lpop(const std::string& key, std::size_t count);
 
+  // Blocks until an element can be removed from a list.
+  //
+  // Parameters:
+  //   - key: The key identifying the list.
+  //
+  // Requires:
+  //   - The key is missing or contains a list.
+  //
+  // Modifies:
+  //   - The list and waiting queue associated with key.
+  //
+  // Ensures:
+  //   - Removes and returns the first element if available.
+  //   - Blocks indefinitely if no element is available.
+  //   - Waiting clients are served in FIFO order.
+  std::optional<std::string> blpop(const std::string& key);
+
+  // Distributes available list elements to waiting clients.
+  //
+  // Parameters:
+  //   - key: The key identifying the list.
+  //   - list: The list containing available elements.
+  //
+  // Requires:
+  //   - The caller holds mutex_.
+  //   - list is associated with key.
+  //
+  // Modifies:
+  //   - list.
+  //   - The waiting queue associated with key.
+  //
+  // Ensures:
+  //   - Serves waiting clients in FIFO order.
+  //   - Removes one element for each served client.
+  //   - Notifies each served client.
+  //   - Removes the waiting queue if it becomes empty.
+  void serve_waiters_locked(const std::string& key, List& list);
+
  private:
   // Represents a stored value and its optional expiration time.
   struct Entry {
@@ -191,11 +231,22 @@ class Store {
                      // persistent keys.
   };
 
+  // Represents a client waiting for a list element
+  struct Waiter {
+    std::condition_variable
+        cv;  // Allow this specific client to block and wake up
+    std::optional<std::string>
+        value;  // Stores the element assigned to the waiting client.
+  };
+
   // Maps keys to their stored values.
   std::unordered_map<std::string, Entry> data_;
 
   // Protects concurrent access to the underlying storage.
   mutable std::mutex mutex_;
+
+  // Maps each list key to its FIFO queue of waiting clients.
+  std::unordered_map<std::string, std::deque<std::shared_ptr<Waiter>>> waiters_;
 };
 
 }  // namespace miniredis
