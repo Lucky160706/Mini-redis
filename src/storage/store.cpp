@@ -321,9 +321,28 @@ ValueType Store::type(const std::string& key) {
     return ValueType::STRING;
   } else if (std::holds_alternative<List>(it->second.value)) {
     return ValueType::LIST;
+  } else if (std::holds_alternative<Stream>(it->second.value)) {
+    return ValueType::STREAM;
   }
 
   return ValueType::NONE;
+}
+
+std::optional<std::string> Store::xadd(const std::string& key,
+                                       const std::string& id,
+                                       StreamFields fields) {
+  std::lock_guard lk(mutex_);
+
+  auto [it, _] = data_.emplace(key, Entry{Stream{}, std::nullopt});
+
+  auto& entry = it->second;
+
+  if (auto* stream = std::get_if<Stream>(&entry.value)) {
+    StreamEntry stream_entry{id, fields};
+    stream->push_back(std::move(stream_entry));
+  }
+
+  return id;
 }
 
 }  // namespace miniredis

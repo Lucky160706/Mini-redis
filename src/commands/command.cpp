@@ -29,6 +29,7 @@ enum class CommandType {
   LPOP,
   BLPOP,
   TYPE,
+  XADD,
   UNKNOWN
 };
 
@@ -85,6 +86,10 @@ static std::string execute_blpop(const std::vector<std::string>& args,
 static std::string execute_type(const std::vector<std::string>& args,
                                 Store& store);
 
+// Executes XADD and returns the inserted stream entry ID.
+static std::string execute_xadd(const std::vector<std::string>& args,
+                                Store& store);
+
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
@@ -131,6 +136,9 @@ std::string execute_command(const std::vector<std::string>& args,
 
     case CommandType::TYPE:
       return execute_type(args, store);
+
+    case CommandType::XADD:
+      return execute_xadd(args, store);
 
     case CommandType::UNKNOWN:
     default:
@@ -179,6 +187,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::BLPOP;
   } else if (normalized == "TYPE") {
     return CommandType::TYPE;
+  } else if (normalized == "XADD") {
+    return CommandType::XADD;
   }
 
   return CommandType::UNKNOWN;
@@ -366,13 +376,46 @@ static std::string execute_type(const std::vector<std::string>& args,
   switch (type) {
     case ValueType::STRING:
       return resp::encode_simple_string("string");
+
     case ValueType::LIST:
       return resp::encode_simple_string("list");
+
+    case ValueType::STREAM:
+      return resp::encode_simple_string("stream");
+
     case ValueType::NONE:
       return resp::encode_simple_string("none");
   }
 
   return "-ERR unknown value type\r\n";
+}
+
+static std::string execute_xadd(const std::vector<std::string>& args,
+                                Store& store) {
+  if (args.size() < 5 || (args.size() - 3) % 2 != 0) {
+    return "-ERR wrong number of arguments for 'xadd' command\r\n";
+  }
+
+  const std::string& key = args[1];
+
+  const std::string& id = args[2];
+
+  StreamFields fields;
+
+  fields.reserve((args.size() - 3) / 2);
+
+  for (std::size_t i = 3; i < args.size() - 1; i += 2) {
+    fields.emplace_back(args[i], args[i + 1]);
+  }
+
+  const auto value = store.xadd(key, id, std::move(fields));
+
+  if (!value.has_value()) {
+    return "-WRONGTYPE Operation against a key holding the wrong kind of "
+           "value\r\n";
+  }
+
+  return resp::encode_bulk_string(*value);
 }
 
 }  // namespace miniredis

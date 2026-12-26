@@ -12,18 +12,30 @@
 #include <unordered_map>
 #include <variant>
 
+namespace miniredis {
+
 using Clock = std::chrono::steady_clock;
+
+// Represents an ordered sequence of field-value pairs.
+using StreamFields = std::vector<std::pair<std::string, std::string>>;
+
+// Represents one entry in a stream.
+struct StreamEntry {
+  std::string id;
+  StreamFields fields;
+};
+
+// Stores stream entries in insertion order.
+using Stream = std::vector<StreamEntry>;
 
 // Represents an ordered collection of strings.
 using List = std::deque<std::string>;
 
 // Represents a supported Redis value type.
-using Value = std::variant<std::string, List>;
-
-namespace miniredis {
+using Value = std::variant<std::string, List, Stream>;
 
 // Represents the supported types of stored values.
-enum class ValueType { NONE, STRING, LIST };
+enum class ValueType { NONE, STRING, LIST, STREAM };
 
 // Stores key-value pairs in memory and provides thread-safe access.
 class Store {
@@ -246,6 +258,20 @@ class Store {
   //   - Returns the corresponding type for an existing value.
   ValueType type(const std::string& key);
 
+  // Appends an entry to a stream, creating the stream if necessary.
+  //
+  // Requires:
+  //   - id is a valid explicit ID greater than all existing stream IDs.
+  //   - fields is non-empty.
+  //
+  // Ensures:
+  //   - Creates a stream if the key is missing or expired.
+  //   - Appends the entry while preserving field order.
+  //   - Returns the inserted entry ID.
+  //   - Returns std::nullopt if the key contains another value type.
+  std::optional<std::string> xadd(const std::string& key, const std::string& id,
+                                  StreamFields fields);
+
  private:
   // Represents a stored value and its optional expiration time.
   struct Entry {
@@ -264,14 +290,14 @@ class Store {
         value;  // Stores the element assigned to the waiting client.
   };
 
-  // Maps keys to their stored values.
-  std::unordered_map<std::string, Entry> data_;
+  std::unordered_map<std::string, Entry>
+      data_;  // Maps keys to their stored values.
 
-  // Protects concurrent access to the underlying storage.
-  mutable std::mutex mutex_;
+  mutable std::mutex
+      mutex_;  // Protects concurrent access to the underlying storage.
 
-  // Maps each list key to its FIFO queue of waiting clients.
-  std::unordered_map<std::string, std::deque<std::shared_ptr<Waiter>>> waiters_;
+  std::unordered_map<std::string, std::deque<std::shared_ptr<Waiter>>>
+      waiters_;  // Maps each list key to its FIFO queue of waiting clients.
 };
 
 }  // namespace miniredis
