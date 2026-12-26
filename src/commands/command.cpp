@@ -1,70 +1,224 @@
 #include "command.hpp"
 
+#include <cctype>
+#include <chrono>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
 #include "../protocol/resp.hpp"
 
 namespace miniredis {
 
+// ============================================================
+// Command Types
+// ============================================================
+
+// Represents the supported Redis command types.
+enum class CommandType { PING, ECHO, SET, GET, RPUSH, LRANGE, UNKNOWN };
+
+// ============================================================
+// Internal Function Declarations
+// ============================================================
+
+// Returns an uppercase copy of the given string.
+static std::string normalize(std::string_view input);
+
+// Identifies a Redis command from its name.
+// Returns CommandType::UNKNOWN if unsupported.
+static CommandType parse_command_type(std::string_view command);
+
+// Executes PING and returns a PONG response.
+static std::string execute_ping();
+
+// Executes ECHO and returns the supplied message.
+static std::string execute_echo(const std::vector<std::string>& args);
+
+// Stores a string value with an optional expiration time.
+static std::string execute_set(const std::vector<std::string>& args,
+                               Store& store);
+
+// Retrieves a stored string or returns a null bulk string.
+static std::string execute_get(const std::vector<std::string>& args,
+                               Store& store);
+
+// Appends elements to a list and returns its updated length.
+static std::string execute_rpush(const std::vector<std::string>& args,
+                                 Store& store);
+
+// Returns the elements within the requested, inclusive list range.
+static std::string execute_lrange(const std::vector<std::string>& args,
+                                  Store& store);
+
+// ============================================================
+// Public Command Dispatcher
+// ============================================================
+
+// Dispatches a Redis command and returns its RESP response.
 std::string execute_command(const std::vector<std::string>& args,
                             Store& store) {
   if (args.empty()) {
     return "-ERR empty command\r\n";
   }
-  const std::string& command = args[0];
 
-  if (command == "PING") {
-    return "+PONG\r\n";
+  const CommandType command = parse_command_type(args[0]);
 
-  } else if (command == "ECHO" && args.size() == 2) {
-    return resp::encode_bulk_string(args[1]);
+  switch (command) {
+    case CommandType::PING:
+      return execute_ping();
 
-  } else if (command == "SET" && args.size() == 3) {
+    case CommandType::ECHO:
+      return execute_echo(args);
+
+    case CommandType::SET:
+      return execute_set(args, store);
+
+    case CommandType::GET:
+      return execute_get(args, store);
+
+    case CommandType::RPUSH:
+      return execute_rpush(args, store);
+
+    case CommandType::LRANGE:
+      return execute_lrange(args, store);
+
+    case CommandType::UNKNOWN:
+    default:
+      return "-ERR unknown command\r\n";
+  }
+}
+
+// ============================================================
+// Internal Helpers
+// ============================================================
+
+// Returns an uppercase copy of the given string.
+static std::string normalize(std::string_view input) {
+  std::string normalized(input);
+
+  for (char& ch : normalized) {
+    ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+  }
+
+  return normalized;
+}
+
+// Identifies a Redis command from its name.
+static CommandType parse_command_type(std::string_view command) {
+  const std::string normalized = normalize(command);
+
+  if (normalized == "PING") {
+    return CommandType::PING;
+  } else if (normalized == "ECHO") {
+    return CommandType::ECHO;
+  } else if (normalized == "SET") {
+    return CommandType::SET;
+  } else if (normalized == "GET") {
+    return CommandType::GET;
+  } else if (normalized == "RPUSH") {
+    return CommandType::RPUSH;
+  } else if (normalized == "LRANGE") {
+    return CommandType::LRANGE;
+  }
+
+  return CommandType::UNKNOWN;
+}
+
+// ============================================================
+// Connection Command Handlers
+// ============================================================
+
+// Executes PING.
+static std::string execute_ping() { return "+PONG\r\n"; }
+
+// Executes ECHO.
+static std::string execute_echo(const std::vector<std::string>& args) {
+  if (args.size() != 2) {
+    return "-ERR wrong number of arguments\r\n";
+  }
+
+  return resp::encode_bulk_string(args[1]);
+}
+
+// ============================================================
+// String Command Handlers
+// ============================================================
+
+// Executes SET with an optional expiration time.
+static std::string execute_set(const std::vector<std::string>& args,
+                               Store& store) {
+  if (args.size() == 3) {
     store.set(args[1], args[2]);
     return "+OK\r\n";
+  }
 
-  } else if (command == "SET" && args.size() == 5) {
-    std::string option = args[3];
-
-    // Normalize the expiration option.
-    for (char& ch : option) {
-      ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-    }
-
+  if (args.size() == 5) {
+    const std::string option = normalize(args[3]);
     const auto ttl = std::stoll(args[4]);
 
-    if (args[3] == "PX") {
-      // Converts to milliseconds.
+    if (option == "PX") {
       store.set(args[1], args[2], std::chrono::milliseconds(ttl));
-    } else if (args[3] == "EX") {
+    } else if (option == "EX") {
       store.set(args[1], args[2], std::chrono::seconds(ttl));
     } else {
       return "-ERR syntax error\r\n";
     }
 
     return "+OK\r\n";
-
-  } else if (command == "GET" && args.size() == 2) {
-    const auto value = store.get(args[1]);
-
-    if (!value.has_value()) {
-      return "$-1\r\n";
-    }
-    return resp::encode_bulk_string(*value);
-
-  } else if (command == "RPUSH" && args.size() >= 3) {
-    const auto elements = std::span<const std::string>(args).subspan(2);
-    const std::size_t list_length = store.rpush(args[1], elements);
-
-    return resp::encode_integer(static_cast<int64_t>(list_length));
-
-  } else if (command == "LRANGE" && args.size() == 4) {
-    int64_t start = static_cast<int64_t>(std::stoll(args[2]));
-    int64_t end = static_cast<int64_t>(std::stoll(args[3]));
-    std::vector<std::string> values = store.lrange(args[1], start, end);
-
-    return resp::encode_array(values);
   }
 
-  return "-ERR unknown command\r\n";
+  return "-ERR wrong number of arguments\r\n";
+}
+
+// Executes GET.
+static std::string execute_get(const std::vector<std::string>& args,
+                               Store& store) {
+  if (args.size() != 2) {
+    return "-ERR wrong number of arguments\r\n";
+  }
+
+  const auto value = store.get(args[1]);
+
+  if (!value.has_value()) {
+    return "$-1\r\n";
+  }
+
+  return resp::encode_bulk_string(*value);
+}
+
+// ============================================================
+// List Command Handlers
+// ============================================================
+
+// Executes RPUSH.
+static std::string execute_rpush(const std::vector<std::string>& args,
+                                 Store& store) {
+  if (args.size() < 3) {
+    return "-ERR wrong number of arguments\r\n";
+  }
+
+  const auto elements = std::span<const std::string>(args).subspan(2);
+
+  const std::size_t list_length = store.rpush(args[1], elements);
+
+  return resp::encode_integer(static_cast<std::int64_t>(list_length));
+}
+
+// Executes LRANGE.
+static std::string execute_lrange(const std::vector<std::string>& args,
+                                  Store& store) {
+  if (args.size() != 4) {
+    return "-ERR wrong number of arguments\r\n";
+  }
+
+  const std::int64_t start = std::stoll(args[2]);
+  const std::int64_t stop = std::stoll(args[3]);
+
+  const auto values = store.lrange(args[1], start, stop);
+
+  return resp::encode_array(values);
 }
 
 }  // namespace miniredis

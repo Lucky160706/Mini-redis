@@ -75,12 +75,26 @@ std::vector<std::string> Store::lrange(const std::string& key,
 
   if (auto* list = std::get_if<List>(&entry.value)) {
     const std::int64_t length = static_cast<std::int64_t>(list->size());
-    if (start < 0 || stop < 0 || start >= length || start > stop) {
+
+    // Normalize negative indexes.
+    if (start < 0) {
+      start += length;
+    }
+
+    if (stop < 0) {
+      stop += length;
+    }
+
+    // Clamp indexes to valid boundaries.
+    start = std::max(std::int64_t{0}, start);
+    stop = std::min(length - 1, stop);
+
+    // Validate the normalized range.
+    if (start >= length || start > stop) {
       return {};
     }
 
-    stop = std::min(length - 1, stop);
-
+    // Convert the inclusive range to a half-open iterator range.
     return std::vector<std::string>(list->begin() + start,
                                     list->begin() + stop + 1);
   }
