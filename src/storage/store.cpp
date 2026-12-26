@@ -27,6 +27,16 @@ namespace miniredis {
 //   - Accepts "0-0" as a syntactically valid ID.
 static std::optional<StreamId> parse_stream_id(std::string_view id);
 
+// Parses an explicit or partially automatic stream ID.
+//
+// Ensures:
+//   - Accepts "milliseconds-sequence" and "milliseconds-*".
+//   - Returns a numeric sequence for an explicit ID.
+//   - Returns std::nullopt in the sequence field for '*'.
+//   - Returns std::nullopt for malformed or overflowing IDs.
+//   - Does not accept "*" as a complete ID.
+static std::optional<StreamIdSpec> parse_stream_id_spec(std::string_view id);
+
 // Formats a numeric stream ID as a string.
 //
 // Parameters:
@@ -48,6 +58,20 @@ static std::string format_stream_id(const StreamId& id);
 //   - Returns true if lhs is strictly smaller than rhs.
 //   - Returns false if the IDs are equal.
 static bool is_stream_id_less(const StreamId& lhs, const StreamId& rhs);
+
+// Resolves a requested ID using the latest stream entry.
+//
+// Parameters:
+//   - spec: The requested stream ID.
+//   - last_id: The latest stored ID, or nullptr if the stream is empty.
+//
+// Ensures:
+//   - Preserves the sequence number of explicit IDs.
+//   - Generates a sequence number when necessary.
+//   - Returns an ID strictly greater than 0-0 and last_id.
+//   - Returns an appropriate error if resolution fails.
+static ResolveIdResult resolve_stream_id(const StreamIdSpec& spec,
+                                         const StreamId* last_id);
 
 void Store::set(const std::string& key, const std::string& value,
                 std::optional<std::chrono::milliseconds> ttl) {
@@ -371,9 +395,9 @@ ValueType Store::type(const std::string& key) {
 
 XAddResult Store::xadd(const std::string& key, const std::string& id,
                        StreamFields fields) {
-  const auto parsed_id = parse_stream_id(id);
+  const auto spec = parse_stream_id_spec(id);
 
-  if (!parsed_id.has_value()) {
+  if (!spec.has_value()) {
     return XAddError::INVALID_ID;
   }
 
@@ -383,7 +407,7 @@ XAddResult Store::xadd(const std::string& key, const std::string& id,
 
   std::lock_guard lk(mutex_);
 
-  auto [it, _] = data_.emplace(key, Entry{Stream{}, std::nullopt});
+  auto [it, inserted] = data_.emplace(key, Entry{Stream{}, std::nullopt});
 
   auto& entry = it->second;
 
@@ -394,15 +418,21 @@ XAddResult Store::xadd(const std::string& key, const std::string& id,
   }
 
   // Ensure the new ID is strictly greater than the last ID.
-  if (!stream->empty()) {
-    const StreamId& last_id = stream->back().id;
+  const StreamId* last_id = stream->empty() ? nullptr : &stream->back().id;
 
-    if (!is_stream_id_less(last_id, *parsed_id)) {
-      return XAddError::ID_NOT_INCREASING;
+  const auto result = resolve_stream_id(*spec, last_id);
+
+  if (const auto* error = std::get_if<XAddError>(&result)) {
+    if (inserted) {
+      data_.erase(it);
     }
+
+    return *error;
   }
 
-  StreamEntry stream_entry{*parsed_id, std::move(fields)};
+  const StreamId& resolved_id = std::get<StreamId>(result);
+
+  StreamEntry stream_entry{resolved_id, std::move(fields)};
 
   stream->push_back(std::move(stream_entry));
 
@@ -441,6 +471,42 @@ static std::optional<StreamId> parse_stream_id(std::string_view id) {
   return StreamId{milliseconds, sequence};
 }
 
+static std::optional<StreamIdSpec> parse_stream_id_spec(std::string_view id) {
+  std::size_t dash_pos = id.find('-');
+
+  if (dash_pos == std::string_view::npos) {
+    return std::nullopt;
+  }
+
+  const std::string_view milliseconds_str = id.substr(0, dash_pos);
+
+  const std::string_view sequence_str = id.substr(dash_pos + 1);
+
+  if (sequence_str != "*") {
+    const auto parsed_id = parse_stream_id(id);
+
+    if (!parsed_id.has_value()) {
+      return std::nullopt;
+    }
+
+    return StreamIdSpec{parsed_id->milliseconds, parsed_id->sequence};
+  }
+
+  // Parse the timestamp when the sequence is automatic.
+  std::uint64_t milliseconds = 0;
+
+  const auto [ptr, ec] = std::from_chars(
+      milliseconds_str.data(),
+      milliseconds_str.data() + milliseconds_str.size(), milliseconds);
+
+  if (ec != std::errc{} ||
+      ptr != milliseconds_str.data() + milliseconds_str.size()) {
+    return std::nullopt;
+  }
+
+  return StreamIdSpec{milliseconds, std::nullopt};
+}
+
 static std::string format_stream_id(const StreamId& id) {
   return std::to_string(id.milliseconds) + "-" + std::to_string(id.sequence);
 }
@@ -450,5 +516,40 @@ static bool is_stream_id_less(const StreamId& lhs, const StreamId& rhs) {
     return lhs.sequence < rhs.sequence;
   }
   return lhs.milliseconds < rhs.milliseconds;
+}
+
+static ResolveIdResult resolve_stream_id(const StreamIdSpec& spec,
+                                         const StreamId* last_id) {
+  std::uint64_t sequence = 0;
+
+  if (spec.sequence.has_value()) {
+    // Preserve an explicitly supplied sequence number.
+    sequence = *spec.sequence;
+  } else if (last_id != nullptr && spec.milliseconds <= last_id->milliseconds) {
+    // Reject timestamps older than the latest entry.
+    return XAddError::ID_NOT_INCREASING;
+
+  } else if (last_id != nullptr && spec.milliseconds > last_id->milliseconds) {
+    // Increment the sequence for the same timestamp.
+    sequence = last_id->sequence + 1;
+
+  } else {
+    // Start a new timestamp at sequence 0, except timestamp 0.
+    sequence = (spec.milliseconds == 0) ? 1 : 0;
+  }
+
+  const StreamId resolved_id{spec.milliseconds, sequence};
+
+  // Reject the reserved minimum ID.
+  if (!is_stream_id_less(StreamId{0, 0}, resolved_id)) {
+    return XAddError::ZERO_ID;
+  }
+
+  // Ensure the resolved ID is strictly increasing.
+  if (last_id != nullptr && !is_stream_id_less(*last_id, resolved_id)) {
+    return XAddError::ID_NOT_INCREASING;
+  }
+
+  return resolved_id;
 }
 }  // namespace miniredis

@@ -14,6 +14,11 @@
 
 namespace miniredis {
 
+// Represents the supported types of stored values.
+enum class ValueType { NONE, STRING, LIST, STREAM };
+
+enum class XAddError { WRONG_TYPE, INVALID_ID, ZERO_ID, ID_NOT_INCREASING };
+
 using Clock = std::chrono::steady_clock;
 
 // Represents an ordered sequence of field-value pairs.
@@ -23,6 +28,12 @@ using StreamFields = std::vector<std::pair<std::string, std::string>>;
 struct StreamId {
   std::uint64_t milliseconds;
   std::uint64_t sequence;
+};
+
+// Represents a requested stream ID with an optional sequence number.
+struct StreamIdSpec {
+  std::uint64_t milliseconds;
+  std::optional<std::uint64_t> sequence;
 };
 
 // Represents one entry in a stream.
@@ -40,12 +51,9 @@ using List = std::deque<std::string>;
 // Represents a supported Redis value type.
 using Value = std::variant<std::string, List, Stream>;
 
-// Represents the supported types of stored values.
-enum class ValueType { NONE, STRING, LIST, STREAM };
-
-enum class XAddError { WRONG_TYPE, INVALID_ID, ZERO_ID, ID_NOT_INCREASING };
-
 using XAddResult = std::variant<std::string, XAddError>;
+
+using ResolveIdResult = std::variant<StreamId, XAddError>;
 
 // Stores key-value pairs in memory and provides thread-safe access.
 class Store {
