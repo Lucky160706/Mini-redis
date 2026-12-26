@@ -61,6 +61,26 @@ std::size_t Store::rpush(const std::string& key,
   return 0;
 }
 
+std::size_t Store::lpush(const std::string& key,
+                         std::span<const std::string> elements) {
+  std::lock_guard lk(mutex_);
+
+  // Insert an empty list if the key is missing; otherwise,
+  // keep the existing entry.
+  auto [it, _] = data_.emplace(key, Entry{List{}, std::nullopt});
+
+  auto& entry = it->second;
+
+  if (auto* list = std::get_if<List>(&entry.value)) {
+    for (const auto& element : elements) {
+      list->push_front(element);
+    }
+    return list->size();
+  }
+
+  return 0;
+}
+
 std::vector<std::string> Store::lrange(const std::string& key,
                                        std::int64_t start, std::int64_t stop) {
   std::lock_guard lk(mutex_);

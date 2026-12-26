@@ -83,6 +83,26 @@ class Store {
   std::size_t rpush(const std::string& key,
                     std::span<const std::string> elements);
 
+  // Prepends elements to a list, creating it if necessary.
+  //
+  // Parameters:
+  //   - key: The list's key.
+  //   - elements: The elements to prepend.
+  //
+  // Requires:
+  //   - elements is not empty.
+  //   - The key is absent or associated with a list.
+  //
+  // Modifies:
+  //   - The list associated with key.
+  //
+  // Ensures:
+  //   - Elements are prepended in argument order.
+  //   - Existing elements retain their relative order.
+  //   - Returns the updated list length.
+  std::size_t lpush(const std::string& key,
+                    std::span<const std::string> elements);
+
   // Retrieves a range of elements from a list.
   //
   // Parameters:
@@ -91,18 +111,19 @@ class Store {
   //   - stop: The inclusive ending index.
   //
   // Requires:
-  //   - start and stop are non-negative.
   //   - The key is missing or contains a list.
   //
   // Modifies:
   //   - Nothing.
   //
   // Ensures:
-  //   - Returns the elements within the requested range in order.
+  //   - Supports both positive and negative indexes.
+  //   - Negative indexes are relative to the end of the list.
+  //   - Clamps start to 0 if it falls before the first element.
+  //   - Clamps stop to the last index if it exceeds the list length.
   //   - Returns an empty vector if the key does not exist.
-  //   - Returns an empty vector if start exceeds the valid range.
-  //   - Returns an empty vector if start is greater than stop.
-  //   - Treats an out-of-range stop as the last element.
+  //   - Returns an empty vector if the normalized range is invalid.
+  //   - Returns a copy of the requested elements in their original order.
   std::vector<std::string> lrange(const std::string& key, std::int64_t start,
                                   std::int64_t stop);
 

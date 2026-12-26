@@ -17,7 +17,7 @@ namespace miniredis {
 // ============================================================
 
 // Represents the supported Redis command types.
-enum class CommandType { PING, ECHO, SET, GET, RPUSH, LRANGE, UNKNOWN };
+enum class CommandType { PING, ECHO, SET, GET, RPUSH, LPUSH, LRANGE, UNKNOWN };
 
 // ============================================================
 // Internal Function Declarations
@@ -46,6 +46,10 @@ static std::string execute_get(const std::vector<std::string>& args,
 
 // Appends elements to a list and returns its updated length.
 static std::string execute_rpush(const std::vector<std::string>& args,
+                                 Store& store);
+
+// Prepends elements to a list and returns a RESP integer.
+static std::string execute_lpush(const std::vector<std::string>& args,
                                  Store& store);
 
 // Returns the elements within the requested, inclusive list range.
@@ -80,6 +84,9 @@ std::string execute_command(const std::vector<std::string>& args,
 
     case CommandType::RPUSH:
       return execute_rpush(args, store);
+
+    case CommandType::LPUSH:
+      return execute_lpush(args, store);
 
     case CommandType::LRANGE:
       return execute_lrange(args, store);
@@ -119,6 +126,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::GET;
   } else if (normalized == "RPUSH") {
     return CommandType::RPUSH;
+  } else if (normalized == "LPUSH") {
+    return CommandType::LPUSH;
   } else if (normalized == "LRANGE") {
     return CommandType::LRANGE;
   }
@@ -202,6 +211,20 @@ static std::string execute_rpush(const std::vector<std::string>& args,
   const auto elements = std::span<const std::string>(args).subspan(2);
 
   const std::size_t list_length = store.rpush(args[1], elements);
+
+  return resp::encode_integer(static_cast<std::int64_t>(list_length));
+}
+
+// Executes LPUSH.
+static std::string execute_lpush(const std::vector<std::string>& args,
+                                 Store& store) {
+  if (args.size() < 3) {
+    return "-ERR wrong number of arguments\r\n";
+  }
+
+  const auto elements = std::span<const std::string>(args).subspan(2);
+
+  const std::size_t list_length = store.lpush(args[1], elements);
 
   return resp::encode_integer(static_cast<std::int64_t>(list_length));
 }
