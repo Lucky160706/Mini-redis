@@ -401,10 +401,6 @@ XAddResult Store::xadd(const std::string& key, const std::string& id,
     return XAddError::INVALID_ID;
   }
 
-  if (!is_stream_id_less(StreamId{0, 0}, *parsed_id)) {
-    return XAddError::ZERO_ID;
-  }
-
   std::lock_guard lk(mutex_);
 
   auto [it, inserted] = data_.emplace(key, Entry{Stream{}, std::nullopt});
@@ -436,7 +432,7 @@ XAddResult Store::xadd(const std::string& key, const std::string& id,
 
   stream->push_back(std::move(stream_entry));
 
-  return format_stream_id(*parsed_id);
+  return format_stream_id(resolved_id);
 }
 
 static std::optional<StreamId> parse_stream_id(std::string_view id) {
@@ -525,11 +521,11 @@ static ResolveIdResult resolve_stream_id(const StreamIdSpec& spec,
   if (spec.sequence.has_value()) {
     // Preserve an explicitly supplied sequence number.
     sequence = *spec.sequence;
-  } else if (last_id != nullptr && spec.milliseconds <= last_id->milliseconds) {
+  } else if (last_id != nullptr && spec.milliseconds < last_id->milliseconds) {
     // Reject timestamps older than the latest entry.
     return XAddError::ID_NOT_INCREASING;
 
-  } else if (last_id != nullptr && spec.milliseconds > last_id->milliseconds) {
+  } else if (last_id != nullptr && spec.milliseconds == last_id->milliseconds) {
     // Increment the sequence for the same timestamp.
     sequence = last_id->sequence + 1;
 
