@@ -19,9 +19,15 @@ using Clock = std::chrono::steady_clock;
 // Represents an ordered sequence of field-value pairs.
 using StreamFields = std::vector<std::pair<std::string, std::string>>;
 
+// Represents a numeric stream entry ID.
+struct StreamId {
+  std::uint64_t milliseconds;
+  std::uint64_t sequence;
+};
+
 // Represents one entry in a stream.
 struct StreamEntry {
-  std::string id;
+  StreamId id;
   StreamFields fields;
 };
 
@@ -36,6 +42,10 @@ using Value = std::variant<std::string, List, Stream>;
 
 // Represents the supported types of stored values.
 enum class ValueType { NONE, STRING, LIST, STREAM };
+
+enum class XAddError { WRONG_TYPE, INVALID_ID, ZERO_ID, ID_NOT_INCREASING };
+
+using XAddResult = std::variant<std::string, XAddError>;
 
 // Stores key-value pairs in memory and provides thread-safe access.
 class Store {
@@ -258,19 +268,30 @@ class Store {
   //   - Returns the corresponding type for an existing value.
   ValueType type(const std::string& key);
 
-  // Appends an entry to a stream, creating the stream if necessary.
+  // Validates and appends an entry to a stream.
+  //
+  // Parameters:
+  //   - key: The key identifying the stream.
+  //   - id: The explicit stream entry ID.
+  //   - fields: The ordered field-value pairs.
   //
   // Requires:
-  //   - id is a valid explicit ID greater than all existing stream IDs.
   //   - fields is non-empty.
   //
+  // Modifies:
+  //   - The stream associated with key on successful insertion.
+  //   - May remove an expired entry.
+  //
   // Ensures:
+  //   - Accepts only valid IDs strictly greater than 0-0.
+  //   - Requires new IDs to be greater than the last stream ID.
   //   - Creates a stream if the key is missing or expired.
-  //   - Appends the entry while preserving field order.
-  //   - Returns the inserted entry ID.
-  //   - Returns std::nullopt if the key contains another value type.
-  std::optional<std::string> xadd(const std::string& key, const std::string& id,
-                                  StreamFields fields);
+  //   - Preserves existing entries and field order.
+  //   - Returns the inserted ID on success.
+  //   - Returns the corresponding XAddError on failure.
+  //   - Does not create a stream or append an entry on failure.
+  XAddResult xadd(const std::string& key, const std::string& id,
+                  StreamFields fields);
 
  private:
   // Represents a stored value and its optional expiration time.

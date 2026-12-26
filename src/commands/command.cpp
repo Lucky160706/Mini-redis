@@ -410,12 +410,25 @@ static std::string execute_xadd(const std::vector<std::string>& args,
 
   const auto value = store.xadd(key, id, std::move(fields));
 
-  if (!value.has_value()) {
-    return "-WRONGTYPE Operation against a key holding the wrong kind of "
-           "value\r\n";
+  if (const auto* inserted_id = std::get_if<std::string>(&value)) {
+    return resp::encode_bulk_string(*inserted_id);
+  } else if (const auto* error = std::get_if<XAddError>(&value)) {
+    switch (*error) {
+      case XAddError::ZERO_ID:
+        return "-ERR The ID specified in XADD must be greater than 0-0\r\n";
+      case XAddError::ID_NOT_INCREASING:
+        return "-ERR The ID specified in XADD is equal or smaller than the "
+               "target stream top item\r\n";
+      case XAddError::WRONG_TYPE:
+        return "-WRONGTYPE Operation against a key holding the wrong kind of "
+               "value\r\n";
+      case XAddError::INVALID_ID:
+        return "-ERR Invalid stream ID specified as stream command "
+               "argument\r\n";
+    }
   }
 
-  return resp::encode_bulk_string(*value);
+  return "-ERR unknown XADD result\r\n";
 }
 
 }  // namespace miniredis

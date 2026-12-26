@@ -7,6 +7,47 @@
 #include <vector>
 
 namespace miniredis {
+// ============================================================
+// Stream ID Helpers
+// ============================================================
+
+// Parses an explicit stream ID into its numeric components.
+//
+// Parameters:
+//   - id: A string in the format "milliseconds-sequence".
+//
+// Requires:
+//   - The underlying character sequence remains valid during the call.
+//
+// Ensures:
+//   - Accepts exactly two unsigned decimal integers separated by '-'.
+//   - Returns a StreamId containing both numeric components.
+//   - Returns std::nullopt for malformed or overflowing components.
+//   - Does not validate the ID against existing stream entries.
+//   - Accepts "0-0" as a syntactically valid ID.
+static std::optional<StreamId> parse_stream_id(std::string_view id);
+
+// Formats a numeric stream ID as a string.
+//
+// Parameters:
+//   - id: The numeric stream ID.
+//
+// Ensures:
+//   - Returns the ID in the format "milliseconds-sequence".
+//   - Preserves the numeric values of both components.
+static std::string format_stream_id(const StreamId& id);
+
+// Compares two stream IDs numerically.
+//
+// Parameters:
+//   - lhs: The first ID.
+//   - rhs: The second ID.
+//
+// Ensures:
+//   - Compares milliseconds before sequence numbers.
+//   - Returns true if lhs is strictly smaller than rhs.
+//   - Returns false if the IDs are equal.
+static bool is_stream_id_less(const StreamId& lhs, const StreamId& rhs);
 
 void Store::set(const std::string& key, const std::string& value,
                 std::optional<std::chrono::milliseconds> ttl) {
@@ -328,21 +369,86 @@ ValueType Store::type(const std::string& key) {
   return ValueType::NONE;
 }
 
-std::optional<std::string> Store::xadd(const std::string& key,
-                                       const std::string& id,
-                                       StreamFields fields) {
+XAddResult Store::xadd(const std::string& key, const std::string& id,
+                       StreamFields fields) {
+  const auto parsed_id = parse_stream_id(id);
+
+  if (!parsed_id.has_value()) {
+    return XAddError::INVALID_ID;
+  }
+
+  if (!is_stream_id_less(StreamId{0, 0}, *parsed_id)) {
+    return XAddError::ZERO_ID;
+  }
+
   std::lock_guard lk(mutex_);
 
   auto [it, _] = data_.emplace(key, Entry{Stream{}, std::nullopt});
 
   auto& entry = it->second;
 
-  if (auto* stream = std::get_if<Stream>(&entry.value)) {
-    StreamEntry stream_entry{id, fields};
-    stream->push_back(std::move(stream_entry));
+  auto* stream = std::get_if<Stream>(&entry.value);
+
+  if (stream == nullptr) {
+    return XAddError::WRONG_TYPE;
   }
 
-  return id;
+  // Ensure the new ID is strictly greater than the last ID.
+  if (!stream->empty()) {
+    const StreamId& last_id = stream->back().id;
+
+    if (!is_stream_id_less(last_id, *parsed_id)) {
+      return XAddError::ID_NOT_INCREASING;
+    }
+  }
+
+  StreamEntry stream_entry{*parsed_id, std::move(fields)};
+
+  stream->push_back(std::move(stream_entry));
+
+  return format_stream_id(*parsed_id);
 }
 
+static std::optional<StreamId> parse_stream_id(std::string_view id) {
+  std::size_t dash_pos = id.find('-');
+
+  if (dash_pos == std::string_view::npos) {
+    return std::nullopt;
+  }
+
+  std::string_view milliseconds_str = id.substr(0, dash_pos);
+
+  std::string_view sequence_str = id.substr(dash_pos + 1);
+
+  std::uint64_t milliseconds = 0;
+  std::uint64_t sequence = 0;
+
+  auto [ms_ptr, ms_ec] = std::from_chars(
+      milliseconds_str.data(),
+      milliseconds_str.data() + milliseconds_str.size(), milliseconds);
+
+  auto [seq_ptr, seq_ec] = std::from_chars(
+      sequence_str.data(), sequence_str.data() + sequence_str.size(), sequence);
+
+  // Ensure both components are fully parsed as valid integers.
+  if (ms_ec != std::errc{} ||
+      ms_ptr != milliseconds_str.data() + milliseconds_str.size() ||
+      seq_ec != std::errc{} ||
+      seq_ptr != sequence_str.data() + sequence_str.size()) {
+    return std::nullopt;
+  }
+
+  return StreamId{milliseconds, sequence};
+}
+
+static std::string format_stream_id(const StreamId& id) {
+  return std::to_string(id.milliseconds) + "-" + std::to_string(id.sequence);
+}
+
+static bool is_stream_id_less(const StreamId& lhs, const StreamId& rhs) {
+  if (lhs.milliseconds == rhs.milliseconds) {
+    return lhs.sequence < rhs.sequence;
+  }
+  return lhs.milliseconds < rhs.milliseconds;
+}
 }  // namespace miniredis
