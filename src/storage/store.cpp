@@ -122,4 +122,20 @@ std::vector<std::string> Store::lrange(const std::string& key,
   return {};
 }
 
+std::size_t Store::llen(const std::string& key) {
+  std::lock_guard lk(mutex_);
+
+  // Insert an empty list if the key is missing; otherwise,
+  // keep the existing entry.
+  auto [it, _] = data_.emplace(key, Entry{List{}, std::nullopt});
+
+  auto& entry = it->second;
+
+  if (auto* list = std::get_if<List>(&entry.value)) {
+    return list->size();
+  }
+
+  return 0;
+}
+
 }  // namespace miniredis

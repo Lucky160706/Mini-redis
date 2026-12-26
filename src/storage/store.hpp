@@ -127,6 +127,22 @@ class Store {
   std::vector<std::string> lrange(const std::string& key, std::int64_t start,
                                   std::int64_t stop);
 
+  // Retrieves the number of elements in a list.
+  //
+  // Parameters:
+  //   - key: The key identifying the list.
+  //
+  // Requires:
+  //   - The key is missing or contains a list.
+  //
+  // Modifies:
+  //   - Nothing.
+  //
+  // Ensures:
+  //   - Returns the number of elements in the list.
+  //   - Returns 0 if the key does not exist.
+  std::size_t llen(const std::string& key);
+
  private:
   // Represents a stored value and its optional expiration time.
   struct Entry {

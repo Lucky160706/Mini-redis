@@ -17,7 +17,17 @@ namespace miniredis {
 // ============================================================
 
 // Represents the supported Redis command types.
-enum class CommandType { PING, ECHO, SET, GET, RPUSH, LPUSH, LRANGE, UNKNOWN };
+enum class CommandType {
+  PING,
+  ECHO,
+  SET,
+  GET,
+  RPUSH,
+  LPUSH,
+  LRANGE,
+  LLEN,
+  UNKNOWN
+};
 
 // ============================================================
 // Internal Function Declarations
@@ -56,6 +66,10 @@ static std::string execute_lpush(const std::vector<std::string>& args,
 static std::string execute_lrange(const std::vector<std::string>& args,
                                   Store& store);
 
+// Returns the length of a list as a RESP integer.
+static std::string execute_llen(const std::vector<std::string>& args,
+                                Store& store);
+
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
@@ -90,6 +104,9 @@ std::string execute_command(const std::vector<std::string>& args,
 
     case CommandType::LRANGE:
       return execute_lrange(args, store);
+
+    case CommandType::LLEN:
+      return execute_llen(args, store);
 
     case CommandType::UNKNOWN:
     default:
@@ -130,6 +147,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::LPUSH;
   } else if (normalized == "LRANGE") {
     return CommandType::LRANGE;
+  } else if (normalized == "LLEN") {
+    return CommandType::LLEN;
   }
 
   return CommandType::UNKNOWN;
@@ -242,6 +261,17 @@ static std::string execute_lrange(const std::vector<std::string>& args,
   const auto values = store.lrange(args[1], start, stop);
 
   return resp::encode_array(values);
+}
+
+static std::string execute_llen(const std::vector<std::string>& args,
+                                Store& store) {
+  if (args.size() != 2) {
+    return "-ERR wrong number of arguments\r\n";
+  }
+
+  const std::size_t list_length = store.llen(args[1]);
+
+  return resp::encode_integer(static_cast<std::int64_t>(list_length));
 }
 
 }  // namespace miniredis
