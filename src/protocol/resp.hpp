@@ -45,7 +45,7 @@ std::string encode_array(const std::vector<std::string>& values);
 //
 // Ensures:
 //   - Returns "+<value>\r\n".
-std::string encode_simple_string(std::string_view value);
+std::string encode_simple_string(const std::string& value);
 
 }  // namespace miniredis::resp
 
