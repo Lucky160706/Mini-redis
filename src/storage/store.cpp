@@ -165,4 +165,35 @@ std::optional<std::string> Store::lpop(const std::string& key) {
   return std::nullopt;
 }
 
+// Removes and returns up to count elements from the front.
+std::vector<std::string> Store::lpop(const std::string& key,
+                                     std::size_t count) {
+  std::lock_guard lk(mutex_);
+
+  const auto it = data_.find(key);
+
+  if (it == data_.end()) {
+    return {};
+  }
+
+  auto& entry = it->second;
+
+  if (auto* list = std::get_if<List>(&entry.value)) {
+    const std::size_t num_to_remove = std::min(count, list->size());
+
+    std::vector<std::string> removed_elements;
+
+    removed_elements.reserve(num_to_remove);
+
+    for (std::size_t i = 0; i < num_to_remove; ++i) {
+      removed_elements.push_back(std::move(list->front()));
+      list->pop_front();
+    }
+
+    return removed_elements;
+  }
+
+  return {};
+}
+
 }  // namespace miniredis

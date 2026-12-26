@@ -71,7 +71,7 @@ static std::string execute_lrange(const std::vector<std::string>& args,
 static std::string execute_llen(const std::vector<std::string>& args,
                                 Store& store);
 
-// Removes the first list element and returns its RESP response.
+// Executes LPOP with an optional removal count.
 static std::string execute_lpop(const std::vector<std::string>& args,
                                 Store& store);
 
@@ -288,13 +288,29 @@ static std::string execute_llen(const std::vector<std::string>& args,
 // Executes LPOP.
 static std::string execute_lpop(const std::vector<std::string>& args,
                                 Store& store) {
-  if (args.size() != 2) {
-    return "-ERR wrong number of arguments\r\n";
+  if (args.size() == 2) {
+    const auto first_elem = store.lpop(args[1]);
+
+    if (!first_elem.has_value()) {
+      return "$-1\r\n";
+    }
+
+    return resp::encode_bulk_string(*first_elem);
+  } else if (args.size() == 3) {
+    // Check if the count is negative
+    const std::int64_t count = std::stoll(args[2]);
+
+    if (count < 0) {
+      return "-ERR value is out of range, must be positive\r\n";
+    }
+
+    const std::vector<std::string> removed_elements =
+        store.lpop(args[1], static_cast<std::size_t>(count));
+
+    return resp::encode_array(removed_elements);
   }
 
-  const auto first_elem = store.lpop(args[1]);
-
-  return resp::encode_bulk_string(*first_elem);
+  return "-ERR wrong number of arguments\r\n";
 }
 
 }  // namespace miniredis

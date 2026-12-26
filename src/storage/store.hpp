@@ -160,6 +160,27 @@ class Store {
   //   - Returns std::nullopt if the list is missing or empty.
   std::optional<std::string> lpop(const std::string& key);
 
+  // Removes and returns up to count elements from the front of a list.
+  //
+  // Parameters:
+  //   - key: The key identifying the list.
+  //   - count: The maximum number of elements to remove.
+  //
+  // Requires:
+  //   - The key is missing or contains a list.
+  //
+  // Modifies:
+  //   - The list associated with key, if non-empty.
+  //
+  // Ensures:
+  //   - Removes at most count elements from the front.
+  //   - Returns the removed elements in their original order.
+  //   - Preserves the relative order of remaining elements.
+  //   - Returns all elements if count exceeds the list length.
+  //   - Returns an empty vector if the list is missing, empty,
+  //     or count is zero.
+  std::vector<std::string> lpop(const std::string& key, std::size_t count);
+
  private:
   // Represents a stored value and its optional expiration time.
   struct Entry {
