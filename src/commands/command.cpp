@@ -28,6 +28,7 @@ enum class CommandType {
   LLEN,
   LPOP,
   BLPOP,
+  TYPE,
   UNKNOWN
 };
 
@@ -80,6 +81,10 @@ static std::string execute_lpop(const std::vector<std::string>& args,
 static std::string execute_blpop(const std::vector<std::string>& args,
                                  Store& store);
 
+// Executes TYPE and returns the stored value type as a RESP simple string.
+static std::string execute_type(const std::vector<std::string>& args,
+                                Store& store);
+
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
@@ -123,6 +128,9 @@ std::string execute_command(const std::vector<std::string>& args,
 
     case CommandType::BLPOP:
       return execute_blpop(args, store);
+
+    case CommandType::TYPE:
+      return execute_type(args, store);
 
     case CommandType::UNKNOWN:
     default:
@@ -169,6 +177,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::LPOP;
   } else if (normalized == "BLPOP") {
     return CommandType::BLPOP;
+  } else if (normalized == "TYPE") {
+    return CommandType::TYPE;
   }
 
   return CommandType::UNKNOWN;
@@ -341,6 +351,28 @@ static std::string execute_blpop(const std::vector<std::string>& args,
   }
 
   return resp::encode_array({key, *value});
+}
+
+static std::string execute_type(const std::vector<std::string>& args,
+                                Store& store) {
+  if (args.size() != 2) {
+    return "-ERR wrong number of arguments\r\n";
+  }
+
+  const std::string& key = args[1];
+
+  const ValueType type = store.type(key);
+
+  switch (type) {
+    case ValueType::STRING:
+      return resp::encode_simple_string("string");
+    case ValueType::LIST:
+      return resp::encode_simple_string("list");
+    case ValueType::NONE:
+      return resp::encode_simple_string("none");
+  }
+
+  return "-ERR unknown value type\r\n";
 }
 
 }  // namespace miniredis

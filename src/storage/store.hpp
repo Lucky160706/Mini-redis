@@ -22,6 +22,9 @@ using Value = std::variant<std::string, List>;
 
 namespace miniredis {
 
+// Represents the supported types of stored values.
+enum class ValueType { NONE, STRING, LIST };
+
 // Stores key-value pairs in memory and provides thread-safe access.
 class Store {
  public:
@@ -226,6 +229,22 @@ class Store {
   //   - Notifies each served client.
   //   - Removes the waiting queue if it becomes empty.
   void serve_waiters_locked(const std::string& key, List& list);
+
+  // Identifies the type of value stored at a given key.
+  //
+  // Parameters:
+  //   - key: The key to inspect.
+  //
+  // Requires:
+  //   - Nothing.
+  //
+  // Modifies:
+  //   - Removes the entry if it has expired.
+  //
+  // Ensures:
+  //   - Returns ValueType::NONE for missing or expired keys.
+  //   - Returns the corresponding type for an existing value.
+  ValueType type(const std::string& key);
 
  private:
   // Represents a stored value and its optional expiration time.

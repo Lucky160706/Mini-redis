@@ -301,4 +301,29 @@ void Store::serve_waiters_locked(const std::string& key, List& list) {
   }
 }
 
+ValueType Store::type(const std::string& key) {
+  std::lock_guard lk(mutex_);
+
+  auto it = data_.find(key);
+
+  if (it == data_.end()) {
+    return ValueType::NONE;
+  }
+
+  const auto& entry = it->second;
+
+  if (entry.expires_at && Clock::now() >= *entry.expires_at) {
+    data_.erase(it);
+    return ValueType::NONE;
+  }
+
+  if (std::holds_alternative<std::string>(it->second.value)) {
+    return ValueType::STRING;
+  } else if (std::holds_alternative<List>(it->second.value)) {
+    return ValueType::LIST;
+  }
+
+  return ValueType::NONE;
+}
+
 }  // namespace miniredis

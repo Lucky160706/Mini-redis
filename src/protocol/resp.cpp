@@ -50,4 +50,8 @@ std::string encode_array(const std::vector<std::string>& values) {
   return encoded_str;
 }
 
+std::string encode_simple_string(const std::string& value) {
+  return "+" + value + "\r\n";
+}
+
 }  // namespace miniredis::resp
