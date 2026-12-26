@@ -183,12 +183,15 @@ class Store {
   //     or count is zero.
   std::vector<std::string> lpop(const std::string& key, std::size_t count);
 
-  // Blocks until an element can be removed from a list.
+  // Blocks until a list element becomes available or the timeout expires.
   //
   // Parameters:
   //   - key: The key identifying the list.
+  //   - timeout: The maximum waiting duration in seconds.
   //
   // Requires:
+  //   - timeout is finite, non-negative, and representable
+  //     by the waiting clock.
   //   - The key is missing or contains a list.
   //
   // Modifies:
@@ -196,9 +199,12 @@ class Store {
   //
   // Ensures:
   //   - Removes and returns the first element if available.
-  //   - Blocks indefinitely if no element is available.
-  //   - Waiting clients are served in FIFO order.
-  std::optional<std::string> blpop(const std::string& key);
+  //   - Waits indefinitely if timeout is zero.
+  //   - Returns std::nullopt if the timeout expires.
+  //   - Removes the waiter from the queue upon timeout.
+  std::optional<std::string> blpop(const std::string& key,
+                                   std::chrono::duration<double> timeout =
+                                       std::chrono::duration<double>::zero());
 
   // Distributes available list elements to waiting clients.
   //

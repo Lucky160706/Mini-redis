@@ -1,5 +1,6 @@
 #include "store.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <utility>
 #include <variant>
@@ -206,10 +207,11 @@ std::vector<std::string> Store::lpop(const std::string& key,
   return {};
 }
 
-std::optional<std::string> Store::blpop(const std::string& key) {
+std::optional<std::string> Store::blpop(const std::string& key,
+                                        std::chrono::duration<double> timeout) {
   std::unique_lock<std::mutex> lk(mutex_);
 
-  const auto it = data_.find(key);
+  auto it = data_.find(key);
 
   if (it != data_.end()) {
     auto& entry = it->second;
@@ -224,6 +226,10 @@ std::optional<std::string> Store::blpop(const std::string& key) {
 
       list->pop_front();
 
+      if (list->empty()) {
+        data_.erase(it);
+      }
+
       return first_elem;
     }
   }
@@ -233,10 +239,41 @@ std::optional<std::string> Store::blpop(const std::string& key) {
 
   waiters_[key].push_back(waiter);
 
-  // Release the mutex and wait until an element is assigned.
-  waiter->cv.wait(lk, [&waiter] { return waiter->value.has_value(); });
+  // Wait indefinitely if the timeout is zero.
+  if (timeout == std::chrono::duration<double>::zero()) {
+    waiter->cv.wait(lk, [&waiter] { return waiter->value.has_value(); });
 
-  return waiter->value;
+    return std::move(waiter->value);
+  }
+
+  // Wait until an element is assigned or the timeout expires.
+  const bool ready = waiter->cv.wait_for(
+      lk, timeout, [&waiter] { return waiter->value.has_value(); });
+
+  // The producer has already removed the served waiter.
+  if (ready) {
+    return std::move(waiter->value);
+  }
+
+  const auto queue_it = waiters_.find(key);
+
+  if (queue_it != waiters_.end()) {
+    auto& queue = queue_it->second;
+
+    // Remove only the timed-out waiter.
+    const auto waiter_it = std::find(queue.begin(), queue.end(), waiter);
+
+    if (waiter_it != queue.end()) {
+      queue.erase(waiter_it);
+    }
+
+    // Remove the waiting queue if no clients remain.
+    if (queue.empty()) {
+      waiters_.erase(queue_it);
+    }
+  }
+
+  return std::nullopt;
 }
 
 void Store::serve_waiters_locked(const std::string& key, List& list) {

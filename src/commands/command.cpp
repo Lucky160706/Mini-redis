@@ -323,19 +323,18 @@ static std::string execute_lpop(const std::vector<std::string>& args,
   return "-ERR wrong number of arguments\r\n";
 }
 
+// Executes BLPOP.
 static std::string execute_blpop(const std::vector<std::string>& args,
                                  Store& store) {
   if (args.size() != 3) {
     return "-ERR wrong number of arguments\r\n";
   }
 
-  if (std::stoll(args[2]) != 0) {
-    return "-ERR unsupported timeout\r\n";
-  }
-
   const std::string& key = args[1];
 
-  const auto value = store.blpop(key);
+  const auto timeout = std::chrono::duration<double>(stod(args[2]));
+
+  const auto value = store.blpop(key, timeout);
 
   if (!value.has_value()) {
     return "*-1\r\n";
