@@ -6,6 +6,8 @@
 #include <string_view>
 #include <vector>
 
+#include "../storage/store.hpp"
+
 namespace miniredis::resp {
 
 // Parses a complete RESP request into command arguments.
@@ -46,6 +48,14 @@ std::string encode_array(const std::vector<std::string>& values);
 // Ensures:
 //   - Returns "+<value>\r\n".
 std::string encode_simple_string(const std::string& value);
+
+// Encodes stream entries as a nested RESP array.
+//
+// Ensures:
+//   - Encodes each entry as [id, [field, value, ...]].
+//   - Preserves entry order and field-value order.
+//   - Returns "*0\r\n" if entries is empty.
+std::string encode_stream_entries(const std::vector<StreamEntry>& entries);
 
 }  // namespace miniredis::resp
 

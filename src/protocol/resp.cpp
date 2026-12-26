@@ -54,4 +54,23 @@ std::string encode_simple_string(const std::string& value) {
   return "+" + value + "\r\n";
 }
 
+std::string encode_stream_entries(const std::vector<StreamEntry>& entries) {
+  std::string encoded_str = "*" + std::to_string(entries.size()) + "\r\n";
+
+  for (const StreamEntry& entry : entries) {
+    encoded_str +=
+        "*2\r\n" + encode_bulk_string(std::to_string(entry.id.milliseconds) +
+                                      "-" + std::to_string(entry.id.sequence));
+
+    encoded_str += "*" + std::to_string(entry.fields.size() * 2) + "\r\n";
+
+    for (const auto& field : entry.fields) {
+      encoded_str += encode_bulk_string(field.first);
+      encoded_str += encode_bulk_string(field.second);
+    }
+  }
+
+  return encoded_str;
+}
+
 }  // namespace miniredis::resp

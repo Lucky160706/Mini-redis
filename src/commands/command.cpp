@@ -30,6 +30,7 @@ enum class CommandType {
   BLPOP,
   TYPE,
   XADD,
+  XRANGE,
   UNKNOWN
 };
 
@@ -90,6 +91,10 @@ static std::string execute_type(const std::vector<std::string>& args,
 static std::string execute_xadd(const std::vector<std::string>& args,
                                 Store& store);
 
+// Executes XRANGE and returns matching entries as a nested RESP array.
+static std::string execute_xrange(const std::vector<std::string>& args,
+                                  Store& store);
+
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
@@ -140,6 +145,9 @@ std::string execute_command(const std::vector<std::string>& args,
     case CommandType::XADD:
       return execute_xadd(args, store);
 
+    case CommandType::XRANGE:
+      return execute_xrange(args, store);
+
     case CommandType::UNKNOWN:
     default:
       return "-ERR unknown command\r\n";
@@ -189,6 +197,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::TYPE;
   } else if (normalized == "XADD") {
     return CommandType::XADD;
+  } else if (normalized == "XRANGE") {
+    return CommandType::XRANGE;
   }
 
   return CommandType::UNKNOWN;
@@ -204,7 +214,7 @@ static std::string execute_ping() { return "+PONG\r\n"; }
 // Executes ECHO.
 static std::string execute_echo(const std::vector<std::string>& args) {
   if (args.size() != 2) {
-    return "-ERR wrong number of arguments\r\n";
+    return "-ERR wrong number of arguments for 'ECHO' command\r\n";
   }
 
   return resp::encode_bulk_string(args[1]);
@@ -237,14 +247,14 @@ static std::string execute_set(const std::vector<std::string>& args,
     return "+OK\r\n";
   }
 
-  return "-ERR wrong number of arguments\r\n";
+  return "-ERR wrong number of arguments for 'SET' command\r\n";
 }
 
 // Executes GET.
 static std::string execute_get(const std::vector<std::string>& args,
                                Store& store) {
   if (args.size() != 2) {
-    return "-ERR wrong number of arguments\r\n";
+    return "-ERR wrong number of arguments for 'GET' command\r\n";
   }
 
   const auto value = store.get(args[1]);
@@ -264,7 +274,7 @@ static std::string execute_get(const std::vector<std::string>& args,
 static std::string execute_rpush(const std::vector<std::string>& args,
                                  Store& store) {
   if (args.size() < 3) {
-    return "-ERR wrong number of arguments\r\n";
+    return "-ERR wrong number of arguments for 'RPUSH' command\r\n";
   }
 
   const auto elements = std::span<const std::string>(args).subspan(2);
@@ -278,7 +288,7 @@ static std::string execute_rpush(const std::vector<std::string>& args,
 static std::string execute_lpush(const std::vector<std::string>& args,
                                  Store& store) {
   if (args.size() < 3) {
-    return "-ERR wrong number of arguments\r\n";
+    return "-ERR wrong number of arguments for 'LPUSH' command\r\n";
   }
 
   const auto elements = std::span<const std::string>(args).subspan(2);
@@ -292,7 +302,7 @@ static std::string execute_lpush(const std::vector<std::string>& args,
 static std::string execute_lrange(const std::vector<std::string>& args,
                                   Store& store) {
   if (args.size() != 4) {
-    return "-ERR wrong number of arguments\r\n";
+    return "-ERR wrong number of arguments for 'LRANGE' command\r\n";
   }
 
   const std::int64_t start = std::stoll(args[2]);
@@ -307,7 +317,7 @@ static std::string execute_lrange(const std::vector<std::string>& args,
 static std::string execute_llen(const std::vector<std::string>& args,
                                 Store& store) {
   if (args.size() != 2) {
-    return "-ERR wrong number of arguments\r\n";
+    return "-ERR wrong number of arguments for 'LLEN' command\r\n";
   }
 
   const std::size_t list_length = store.llen(args[1]);
@@ -340,14 +350,14 @@ static std::string execute_lpop(const std::vector<std::string>& args,
     return resp::encode_array(removed_elements);
   }
 
-  return "-ERR wrong number of arguments\r\n";
+  return "-ERR wrong number of arguments for 'LPOP' command\r\n";
 }
 
 // Executes BLPOP.
 static std::string execute_blpop(const std::vector<std::string>& args,
                                  Store& store) {
   if (args.size() != 3) {
-    return "-ERR wrong number of arguments\r\n";
+    return "-ERR wrong number of arguments for 'BLPOP' command\r\n";
   }
 
   const std::string& key = args[1];
@@ -366,7 +376,7 @@ static std::string execute_blpop(const std::vector<std::string>& args,
 static std::string execute_type(const std::vector<std::string>& args,
                                 Store& store) {
   if (args.size() != 2) {
-    return "-ERR wrong number of arguments\r\n";
+    return "-ERR wrong number of arguments for 'TYPE' command\r\n";
   }
 
   const std::string& key = args[1];
@@ -393,7 +403,7 @@ static std::string execute_type(const std::vector<std::string>& args,
 static std::string execute_xadd(const std::vector<std::string>& args,
                                 Store& store) {
   if (args.size() < 5 || (args.size() - 3) % 2 != 0) {
-    return "-ERR wrong number of arguments for 'xadd' command\r\n";
+    return "-ERR wrong number of arguments for 'XADD' command\r\n";
   }
 
   const std::string& key = args[1];
@@ -429,6 +439,22 @@ static std::string execute_xadd(const std::vector<std::string>& args,
   }
 
   return "-ERR unknown XADD result\r\n";
+}
+
+static std::string execute_xrange(const std::vector<std::string>& args,
+                                  Store& store) {
+  if (args.size() != 4) {
+    return "-ERR wrong number of arguments for "
+           "'XRANGE' command\r\n";
+  }
+
+  const auto values = store.xrange(args[1], args[2], args[3]);
+
+  if (auto* stream = std::get_if<std::vector<StreamEntry>>(&values)) {
+    return resp::encode_stream_entries(*stream);
+  }
+
+  return "-ERR unknown XRANGE result\r\n";
 }
 
 }  // namespace miniredis

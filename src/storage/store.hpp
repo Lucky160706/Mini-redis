@@ -19,6 +19,9 @@ enum class ValueType { NONE, STRING, LIST, STREAM };
 
 enum class XAddError { WRONG_TYPE, INVALID_ID, ZERO_ID, ID_NOT_INCREASING };
 
+// Represents a stream query error.
+enum class XRangeError { WRONG_TYPE, INVALID_ID };
+
 using Clock = std::chrono::steady_clock;
 
 // Represents an ordered sequence of field-value pairs.
@@ -41,6 +44,9 @@ struct StreamEntry {
   StreamId id;
   StreamFields fields;
 };
+
+// Represents the result of a stream range query.
+using XRangeResult = std::variant<std::vector<StreamEntry>, XRangeError>;
 
 // Stores stream entries in insertion order.
 using Stream = std::vector<StreamEntry>;
@@ -300,6 +306,22 @@ class Store {
   //   - Does not create a stream or append an entry on failure.
   XAddResult xadd(const std::string& key, const std::string& id,
                   StreamFields fields);
+
+  // Retrieves stream entries within an inclusive ID range.
+  //
+  // Parameters:
+  //   - key: The key identifying the stream.
+  //   - start: The inclusive starting ID.
+  //   - end: The inclusive ending ID.
+  //
+  // Ensures:
+  //   - Returns matching entries in increasing ID order.
+  //   - Returns an empty result for missing keys or empty ranges.
+  //   - Returns INVALID_ID for malformed boundary IDs.
+  //   - Returns WRONG_TYPE if the key contains another value type.
+  //   - Does not remove or modify stored stream entries.
+  XRangeResult xrange(const std::string& key, std::string_view start,
+                      std::string_view end);
 
  private:
   // Represents a stored value and its optional expiration time.

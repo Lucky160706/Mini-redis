@@ -74,6 +74,11 @@ static bool is_stream_id_less(const StreamId& lhs, const StreamId& rhs);
 static ResolveIdResult resolve_stream_id(const StreamIdSpec& spec,
                                          const StreamId* last_id);
 
+// Parses a range ID, using the default sequence if omitted.
+// Returns std::nullopt if the ID is invalid.
+static std::optional<StreamId> parse_range_id(std::string_view id,
+                                              std::uint64_t default_sequence);
+
 // Returns the current Unix time in milliseconds.
 //
 // Requires:
@@ -445,6 +450,60 @@ XAddResult Store::xadd(const std::string& key, const std::string& id,
   return format_stream_id(resolved_id);
 }
 
+XRangeResult Store::xrange(const std::string& key, std::string_view start,
+                           std::string_view end) {
+  std::lock_guard lk(mutex_);
+
+  const auto it = data_.find(key);
+
+  if (it == data_.end()) {
+    return Stream{};
+  }
+
+  const auto& entry = it->second;
+
+  if (entry.expires_at && Clock::now() >= *entry.expires_at) {
+    data_.erase(it);
+    return Stream{};
+  }
+
+  if (const auto* stream = std::get_if<Stream>(&entry.value)) {
+    /*
+      Represents a stream query error.
+      enum class XRangeError { WRONG_TYPE, INVALID_ID };
+    */
+
+    const auto parsed_start = parse_range_id(start, 0);
+
+    const auto parsed_end =
+        parse_range_id(end, std::numeric_limits<std::uint64_t>::max());
+
+    if (!parsed_start.has_value() || !parsed_end.has_value()) {
+      return XRangeError::INVALID_ID;
+    }
+
+    auto first =
+        std::lower_bound(stream->begin(), stream->end(), *parsed_start,
+                         [](const StreamEntry& entry, const StreamId& id) {
+                           return is_stream_id_less(entry.id, id);
+                         });
+
+    auto last =
+        std::upper_bound(stream->begin(), stream->end(), *parsed_end,
+                         [](const StreamId& id, const StreamEntry& entry) {
+                           return is_stream_id_less(id, entry.id);
+                         });
+
+    if (first > last) {
+      return Stream{};
+    }
+
+    return Stream(first, last);
+  }
+
+  return XRangeError::WRONG_TYPE;
+}
+
 static std::optional<StreamId> parse_stream_id(std::string_view id) {
   std::size_t dash_pos = id.find('-');
 
@@ -583,7 +642,7 @@ static ResolveIdResult resolve_stream_id(const StreamIdSpec& spec,
   return resolved_id;
 }
 
-std::uint64_t current_unix_time_ms() {
+static std::uint64_t current_unix_time_ms() {
   const auto now = std::chrono::system_clock::now();
 
   const auto milliseconds =
@@ -591,6 +650,24 @@ std::uint64_t current_unix_time_ms() {
           now.time_since_epoch());
 
   return static_cast<std::uint64_t>(milliseconds.count());
+}
+
+static std::optional<StreamId> parse_range_id(std::string_view id,
+                                              std::uint64_t default_sequence) {
+  if (id.find('-') != std::string_view::npos) {
+    return parse_stream_id(id);
+  }
+
+  std::uint64_t milliseconds = 0;
+
+  const auto [ptr, ec] =
+      std::from_chars(id.data(), id.data() + id.size(), milliseconds);
+
+  if (ec != std::errc{} || ptr != id.data() + id.size()) {
+    return std::nullopt;
+  }
+
+  return StreamId{milliseconds, default_sequence};
 }
 
 }  // namespace miniredis
