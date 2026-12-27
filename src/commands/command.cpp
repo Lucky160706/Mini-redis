@@ -828,6 +828,8 @@ static std::string execute_info(const std::vector<std::string>& args,
       info += "role:slave";
     }
   }
+  info += "master_replid:8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb";
+  info += "master_repl_offset:0";
 
   return resp::encode_bulk_string(info);
 }
