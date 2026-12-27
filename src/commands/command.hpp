@@ -10,6 +10,11 @@
 
 namespace miniredis {
 
+// Maintains transaction state for an individual client connection.
+struct TransactionContext {
+  bool active = false;
+};
+
 // Executes a command and generates a RESP-encoded response.
 //
 // Parameters:
@@ -30,7 +35,8 @@ namespace miniredis {
 //   - GET: Returns the stored value as a RESP Bulk String,
 //     or a RESP Null Bulk String if the key does not exist.
 //   - Returns a RESP error for invalid or unknown commands.
-std::string execute_command(const std::vector<std::string>& args, Store& store);
+std::string execute_command(const std::vector<std::string>& args, Store& store,
+                            TransactionContext& transaction);
 
 }  // namespace miniredis
 

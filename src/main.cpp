@@ -81,6 +81,8 @@ void handle_client(miniredis::Socket client,
                    std::shared_ptr<miniredis::Store> store) {
   char buffer[kBufferSize];
 
+  miniredis::TransactionContext transaction;
+
   while (true) {
     const ssize_t bytes_received = client.receive(buffer, sizeof(buffer));
 
@@ -102,7 +104,8 @@ void handle_client(miniredis::Socket client,
     const std::vector<std::string> args =
         miniredis::resp::parse_request(request);
 
-    const std::string response = miniredis::execute_command(args, *store);
+    const std::string response =
+        miniredis::execute_command(args, *store, transaction);
 
     if (!client.send_all(response)) {
       std::fprintf(stderr, "Failed to send PONG response.\n");

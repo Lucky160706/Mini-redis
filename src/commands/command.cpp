@@ -110,18 +110,20 @@ static std::string execute_incr(const std::vector<std::string>& args,
                                 Store& store);
 
 // Handles MULTI and returns a RESP simple string on success.
-static std::string execute_multi(const std::vector<std::string>& args);
+static std::string execute_multi(const std::vector<std::string>& args,
+                                 TransactionContext& transaction);
 
 // Handles EXEC and returns an error when no transaction is active.
-static std::string execute_exec(const std::vector<std::string>& args);
+static std::string execute_exec(const std::vector<std::string>& args,
+                                TransactionContext& transaction);
 
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
 
 // Dispatches a Redis command and returns its RESP response.
-std::string execute_command(const std::vector<std::string>& args,
-                            Store& store) {
+std::string execute_command(const std::vector<std::string>& args, Store& store,
+                            TransactionContext& transaction) {
   if (args.empty()) {
     return "-ERR empty command\r\n";
   }
@@ -175,10 +177,10 @@ std::string execute_command(const std::vector<std::string>& args,
       return execute_incr(args, store);
 
     case CommandType::MULTI:
-      return execute_multi(args);
+      return execute_multi(args, transaction);
 
     case CommandType::EXEC:
-      return execute_exec(args);
+      return execute_exec(args, transaction);
 
     case CommandType::UNKNOWN:
     default:
@@ -608,22 +610,32 @@ static std::string execute_incr(const std::vector<std::string>& args,
   return "-ERR unknown INCR result\r\n";
 }
 
-static std::string execute_multi(const std::vector<std::string>& args) {
+static std::string execute_multi(const std::vector<std::string>& args,
+                                 TransactionContext& transaction) {
   if (args.size() != 1) {
     return "-ERR wrong number of arguments for "
            "'MULTI' command\r\n";
   }
 
+  transaction.active = true;
+
   return "+OK\r\n";
 }
 
-static std::string execute_exec(const std::vector<std::string>& args) {
+static std::string execute_exec(const std::vector<std::string>& args,
+                                TransactionContext& transaction) {
   if (args.size() != 1) {
     return "-ERR wrong number of arguments for "
            "'EXEC' command\r\n";
   }
 
-  return "-ERR EXEC without MULTI\r\n";
+  if (!transaction.active) {
+    return "-ERR EXEC without MULTI\r\n";
+  }
+
+  transaction.active = false;
+
+  return "*0\r\n";
 }
 
 }  // namespace miniredis
