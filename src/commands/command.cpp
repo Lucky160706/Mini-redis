@@ -8,8 +8,6 @@
 #include <string_view>
 #include <vector>
 
-#include "../protocol/resp.hpp"
-
 namespace miniredis {
 
 // ============================================================
@@ -38,6 +36,7 @@ enum class CommandType {
   DISCARD,
   WATCH,
   UNWATCH,
+  INFO,
   UNKNOWN
 };
 
@@ -131,7 +130,8 @@ static std::string execute_multi(const std::vector<std::string>& args,
 //   - Returns an array of command results on successful execution.
 //   - Clears transaction and watch state when the transaction ends.
 static std::string execute_exec(const std::vector<std::string>& args,
-                                Store& store, TransactionContext& transaction);
+                                Store& store, TransactionContext& transaction,
+                                const ServerConfig& config);
 
 // Aborts the current transaction without executing its queued commands.
 static std::string execute_discard(const std::vector<std::string>& args,
@@ -167,13 +167,30 @@ static std::string execute_watch(const std::vector<std::string>& args,
 static std::string execute_unwatch(const std::vector<std::string>& args,
                                    TransactionContext& transaction);
 
+// Returns server information for the requested INFO section.
+//
+// Parameters:
+//   - args: The parsed INFO command and its arguments.
+//   - config: The server's startup configuration.
+//
+// Requires:
+//   - args contains the INFO command.
+//
+// Ensures:
+//   - Returns replication information as a RESP bulk string.
+//   - Reports the configured server role.
+//   - Does not modify server configuration or shared storage.
+static std::string execute_info(const std::vector<std::string>& args,
+                                const ServerConfig& config);
+
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
 
-// Dispatches a Redis command and returns its RESP response.
+// Executes or queues a command using the server's configuration.
 std::string execute_command(const std::vector<std::string>& args, Store& store,
-                            TransactionContext& transaction) {
+                            TransactionContext& transaction,
+                            const ServerConfig& config) {
   if (args.empty()) {
     return "-ERR empty command\r\n";
   }
@@ -238,7 +255,7 @@ std::string execute_command(const std::vector<std::string>& args, Store& store,
       return execute_multi(args, transaction);
 
     case CommandType::EXEC:
-      return execute_exec(args, store, transaction);
+      return execute_exec(args, store, transaction, config);
 
     case CommandType::DISCARD:
       return execute_discard(args, transaction);
@@ -248,6 +265,9 @@ std::string execute_command(const std::vector<std::string>& args, Store& store,
 
     case CommandType::UNWATCH:
       return execute_unwatch(args, transaction);
+
+    case CommandType::INFO:
+      return execute_info(args, config);
 
     case CommandType::UNKNOWN:
     default:
@@ -314,6 +334,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::WATCH;
   } else if (normalized == "UNWATCH") {
     return CommandType::UNWATCH;
+  } else if (normalized == "INFO") {
+    return CommandType::INFO;
   }
 
   return CommandType::UNKNOWN;
@@ -696,7 +718,8 @@ static std::string execute_multi(const std::vector<std::string>& args,
 }
 
 static std::string execute_exec(const std::vector<std::string>& args,
-                                Store& store, TransactionContext& transaction) {
+                                Store& store, TransactionContext& transaction,
+                                const ServerConfig& config) {
   if (args.size() != 1) {
     return "-ERR wrong number of arguments for "
            "'EXEC' command\r\n";
@@ -725,7 +748,7 @@ static std::string execute_exec(const std::vector<std::string>& args,
 
   // Execute queued commands in their original order.
   for (const auto& command : transaction.queued_commands) {
-    response += execute_command(command, store, transaction);
+    response += execute_command(command, store, transaction, config);
   }
 
   // Reset transaction and watch state after successful execution.
@@ -786,6 +809,27 @@ static std::string execute_unwatch(const std::vector<std::string>& args,
   transaction.watched_keys.clear();
 
   return "+OK\r\n";
+}
+
+static std::string execute_info(const std::vector<std::string>& args,
+                                const ServerConfig& config) {
+  if (args.size() != 2) {
+    return "-ERR wrong number of arguments "
+           "for "
+           "'INFO' command\r\n";
+  }
+
+  const std::string& section = args[1];
+  std::string info;
+  if (section == "replication") {
+    if (config.role == ServerRole::MASTER) {
+      info += "role:master";
+    } else if (config.role == ServerRole::REPLICA) {
+      info += "role:slave";
+    }
+  }
+
+  return resp::encode_bulk_string(info);
 }
 
 }  // namespace miniredis

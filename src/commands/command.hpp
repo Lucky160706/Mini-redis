@@ -8,10 +8,11 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../config/config.hpp"
+#include "../protocol/resp.hpp"
 #include "../storage/store.hpp"
 
 namespace miniredis {
-
 // Maintains transaction state for an individual client connection.
 struct TransactionContext {
   bool active = false;
@@ -42,7 +43,8 @@ struct TransactionContext {
 //     or a RESP Null Bulk String if the key does not exist.
 //   - Returns a RESP error for invalid or unknown commands.
 std::string execute_command(const std::vector<std::string>& args, Store& store,
-                            TransactionContext& transaction);
+                            TransactionContext& transaction,
+                            const ServerConfig& config);
 
 }  // namespace miniredis
 

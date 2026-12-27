@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -15,17 +16,13 @@
 #include <vector>
 
 #include "commands/command.hpp"
+#include "config/config.hpp"
 #include "network/socket.hpp"
 #include "protocol/resp.hpp"
 #include "storage/store.hpp"
 
-constexpr std::uint16_t kDefaultPort = 6379;
 constexpr int kBacklog = 16;
 constexpr std::size_t kBufferSize = 1024;
-
-struct ServerConfig {
-  std::uint16_t port = kDefaultPort;
-};
 
 // Parses command-line arguments into the server configuration.
 //
@@ -41,7 +38,8 @@ static std::optional<ServerConfig> parse_arguments(int argc, char** argv);
 
 // Processes requests from a connected client.
 void handle_client(miniredis::Socket client,
-                   std::shared_ptr<miniredis::Store> store);
+                   std::shared_ptr<miniredis::Store> store,
+                   const ServerConfig& config);
 
 // Initializes the TCP server and accepts incoming connections.
 int main(int argc, char** argv) {
@@ -98,7 +96,8 @@ int main(int argc, char** argv) {
     }
 
     // Transfer socket ownership to a worker thread.
-    std::thread worker(handle_client, std::move(client), store);
+    std::thread worker(handle_client, std::move(client), store,
+                       std::cref(*config));
 
     // Allow the worker to execute independently.
     worker.detach();
@@ -137,7 +136,8 @@ static std::optional<ServerConfig> parse_arguments(int argc, char** argv) {
 }
 
 void handle_client(miniredis::Socket client,
-                   std::shared_ptr<miniredis::Store> store) {
+                   std::shared_ptr<miniredis::Store> store,
+                   const ServerConfig& config) {
   char buffer[kBufferSize];
 
   miniredis::TransactionContext transaction;
@@ -164,7 +164,7 @@ void handle_client(miniredis::Socket client,
         miniredis::resp::parse_request(request);
 
     const std::string response =
-        miniredis::execute_command(args, *store, transaction);
+        miniredis::execute_command(args, *store, transaction, config);
 
     if (!client.send_all(response)) {
       std::fprintf(stderr, "Failed to send PONG response.\n");
