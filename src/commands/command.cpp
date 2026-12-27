@@ -717,7 +717,7 @@ static std::string execute_exec(const std::vector<std::string>& args,
     }
   }
 
-  // Leave transaction mode so queued commands execute immediately.
+  // Leave transaction mode so queued commands execute immediately.d
   transaction.active = false;
 
   std::string response =
