@@ -717,15 +717,18 @@ static std::string execute_exec(const std::vector<std::string>& args,
     }
   }
 
+  // Leave transaction mode so queued commands execute immediately.
   transaction.active = false;
 
   std::string response =
       "*" + std::to_string(transaction.queued_commands.size()) + "\r\n";
 
+  // Execute queued commands in their original order.
   for (const auto& command : transaction.queued_commands) {
     response += execute_command(command, store, transaction);
   }
 
+  // Reset transaction and watch state after successful execution.
   transaction.queued_commands.clear();
   transaction.watched_keys.clear();
 
@@ -746,6 +749,8 @@ static std::string execute_discard(const std::vector<std::string>& args,
   transaction.active = false;
 
   transaction.queued_commands.clear();
+
+  transaction.watched_keys.clear();
 
   return "+OK\r\n";
 }
