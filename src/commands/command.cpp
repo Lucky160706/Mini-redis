@@ -35,6 +35,7 @@ enum class CommandType {
   INCR,
   MULTI,
   EXEC,
+  DISCARD,
   UNKNOWN
 };
 
@@ -117,6 +118,10 @@ static std::string execute_multi(const std::vector<std::string>& args,
 static std::string execute_exec(const std::vector<std::string>& args,
                                 Store& store, TransactionContext& transaction);
 
+// Aborts the current transaction without executing its queued commands.
+static std::string execute_discard(const std::vector<std::string>& args,
+                                   TransactionContext& transaction);
+
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
@@ -131,7 +136,7 @@ std::string execute_command(const std::vector<std::string>& args, Store& store,
   const CommandType command = parse_command_type(args[0]);
 
   if (transaction.active && command != CommandType::MULTI &&
-      command != CommandType::EXEC) {
+      command != CommandType::EXEC && command != CommandType::DISCARD) {
     transaction.queued_commands.push_back(args);
 
     return "+QUEUED\r\n";
@@ -188,6 +193,9 @@ std::string execute_command(const std::vector<std::string>& args, Store& store,
 
     case CommandType::EXEC:
       return execute_exec(args, store, transaction);
+
+    case CommandType::DISCARD:
+      return execute_discard(args, transaction);
 
     case CommandType::UNKNOWN:
     default:
@@ -248,6 +256,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::MULTI;
   } else if (normalized == "EXEC") {
     return CommandType::EXEC;
+  } else if (normalized == "DISCARD") {
+    return CommandType::DISCARD;
   }
 
   return CommandType::UNKNOWN;
@@ -652,6 +662,24 @@ static std::string execute_exec(const std::vector<std::string>& args,
   transaction.queued_commands.clear();
 
   return response;
+}
+
+static std::string execute_discard(const std::vector<std::string>& args,
+                                   TransactionContext& transaction) {
+  if (args.size() != 1) {
+    return "-ERR wrong number of arguments for "
+           "'DISCARD' command\r\n";
+  }
+
+  if (!transaction.active) {
+    return "-ERR DISCARD without MULTI\r\n";
+  }
+
+  transaction.active = false;
+
+  transaction.queued_commands.clear();
+
+  return "+OK\r\n";
 }
 
 }  // namespace miniredis
