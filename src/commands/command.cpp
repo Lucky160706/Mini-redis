@@ -707,6 +707,7 @@ static std::string execute_exec(const std::vector<std::string>& args,
   }
 
   transaction.queued_commands.clear();
+  transaction.watched_keys.clear();
 
   return response;
 }
