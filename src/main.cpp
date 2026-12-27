@@ -1,5 +1,6 @@
 
 #include <cerrno>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -35,6 +36,30 @@ constexpr std::size_t kBufferSize = 1024;
 //   - Uses the specified port when --port is provided.
 //   - Returns std::nullopt if the configuration is invalid.
 static std::optional<ServerConfig> parse_arguments(int argc, char** argv);
+
+// Parses a TCP port and returns std::nullopt if the value is invalid.
+//
+// Parameters:
+//   - value: The string representation of the port.
+//
+// Ensures:
+//   - Returns a port in the range [1, 65535] on success.
+//   - Rejects partially parsed or out-of-range values.
+//   - Returns std::nullopt on failure.
+static std::optional<std::uint16_t> parse_port(const std::string& value);
+
+// Parses a master endpoint from a "host port" argument.
+//
+// Parameters:
+//   - value: A string in the format "<MASTER_HOST> <MASTER_PORT>".
+//
+// Ensures:
+//   - Returns a MasterEndpoint containing the hostname and validated port
+//     on success.
+//   - Returns std::nullopt if the input format or port is invalid.
+//   - Does not establish a network connection.
+static std::optional<MasterEndpoint> parse_master_endpoint(
+    const std::string& value);
 
 // Processes requests from a connected client.
 void handle_client(miniredis::Socket client,
@@ -77,7 +102,7 @@ int main(int argc, char** argv) {
   }
 
   std::fprintf(stderr, "Listening on port %d\n",
-               static_cast<int>(kDefaultPort));
+               static_cast<int>(config->port));
 
   // Create a shared database for all clients.
   auto store = std::make_shared<miniredis::Store>();
@@ -116,23 +141,69 @@ static std::optional<ServerConfig> parse_arguments(int argc, char** argv) {
         return std::nullopt;
       }
 
-      const std::string_view port_str = argv[++i];
+      const std::string port_str = argv[++i];
 
-      int port = 0;
+      std::optional<std::uint16_t> port = parse_port(port_str);
 
-      const auto [ptr, ec] = std::from_chars(
-          port_str.data(), port_str.data() + port_str.size(), port);
-
-      if (ec != std::errc{} || ptr != port_str.data() + port_str.size() ||
-          port <= 0 || port > 65535) {
+      if (!port.has_value()) {
         return std::nullopt;
       }
 
-      config.port = static_cast<std::uint16_t>(port);
+      config.port = *port;
+    } else if (arg == "--replicaof") {
+      if (i + 1 >= argc) {
+        return std::nullopt;
+      }
+
+      config.master = parse_master_endpoint(argv[++i]);
+
+      if (!config.master.has_value()) {
+        return std::nullopt;
+      }
+
+      config.role = ServerRole::REPLICA;
     }
   }
 
   return config;
+}
+
+static std::optional<std::uint16_t> parse_port(const std::string& port_str) {
+  int port = 0;
+
+  const auto [ptr, ec] =
+      std::from_chars(port_str.data(), port_str.data() + port_str.size(), port);
+
+  if (ec != std::errc{} || ptr != port_str.data() + port_str.size() ||
+      port <= 0 || port > 65535) {
+    return std::nullopt;
+  }
+
+  return static_cast<std::uint16_t>(port);
+}
+
+static std::optional<MasterEndpoint> parse_master_endpoint(
+    const std::string& value) {
+  const auto pos = value.find(' ');
+
+  if (pos == std::string::npos) {
+    return std::nullopt;
+  }
+
+  std::string host = value.substr(0, pos);
+  std::string port_str = value.substr(pos + 1);
+
+  if (host.empty()) {
+    return std::nullopt;
+  }
+
+  const auto port = parse_port(port_str);
+
+  if (!port.has_value()) {
+    return std::nullopt;
+  }
+
+  return MasterEndpoint{host, *port};
 }
 
 void handle_client(miniredis::Socket client,
@@ -167,7 +238,7 @@ void handle_client(miniredis::Socket client,
         miniredis::execute_command(args, *store, transaction, config);
 
     if (!client.send_all(response)) {
-      std::fprintf(stderr, "Failed to send PONG response.\n");
+      std::fprintf(stderr, "Failed to send response.\n");
       break;
     }
   }
