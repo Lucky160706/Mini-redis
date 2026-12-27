@@ -640,17 +640,18 @@ static std::string execute_exec(const std::vector<std::string>& args,
     return "-ERR EXEC without MULTI\r\n";
   }
 
-  auto& queue = transaction.queued_commands;
-
-  for (std::size_t i = 0; i < queue.size(); ++i) {
-    execute_command(queue[i], store, transaction);
-  }
-
-  queue.clear();
-
   transaction.active = false;
 
-  return "*0\r\n";
+  std::string response =
+      "*" + std::to_string(transaction.queued_commands.size()) + "\r\n";
+
+  for (const auto& command : transaction.queued_commands) {
+    response += execute_command(command, store, transaction);
+  }
+
+  transaction.queued_commands.clear();
+
+  return response;
 }
 
 }  // namespace miniredis
