@@ -485,26 +485,52 @@ static std::string execute_xread(const std::vector<std::string>& args,
            "'XREAD' command\r\n";
   }
 
-  if (normalize(args[1]) != "STREAMS") {
+  std::optional<std::chrono::milliseconds> timeout;
+  std::size_t pos = 1;
+
+  // Parse the optional BLOCK argument.
+  if (normalize(args[pos]) == "BLOCK") {
+    if (args.size() < 6) {
+      return "-ERR syntax error\r\n";
+    }
+
+    try {
+      std::size_t consumed = 0;
+      const auto milliseconds = std::stoll(args[pos + 1], &consumed);
+
+      if (consumed != args[pos + 1].size() || milliseconds < 0) {
+        return "-ERR invalid timeout\r\n";
+      }
+
+      timeout = std::chrono::milliseconds(milliseconds);
+    } catch (const std::exception&) {
+      return "-ERR invalid timeout\r\n";
+    }
+
+    pos += 2;
+  }  // Locate the STREAMS argument.
+  if (normalize(args[pos]) != "STREAMS") {
     return "-ERR syntax error\r\n";
   }
 
+  ++pos;
+
   // The number of keys must equal the number of IDs.
-  if ((args.size() - 2) % 2 != 0) {
+  if ((args.size() - pos) % 2 != 0) {
     return "-ERR Unbalanced XREAD list of streams: "
            "for each stream key an ID or '$' must be specified\r\n";
   }
 
-  const std::size_t stream_count = (args.size() - 2) / 2;
+  const std::size_t stream_count = (args.size() - pos) / 2;
 
-  const auto keys_begin = args.begin() + 2;
+  const auto keys_begin = args.begin() + pos;
   const auto ids_begin = keys_begin + stream_count;
 
   // Extract stream keys and their corresponding IDs.
   const std::vector<std::string> keys(keys_begin, ids_begin);
   const std::vector<std::string> ids(ids_begin, args.end());
 
-  const auto result = store.xread(keys, ids);
+  const auto result = store.xread(keys, ids, timeout);
 
   if (const auto* streams =
           std::get_if<std::vector<StreamReadResult>>(&result)) {

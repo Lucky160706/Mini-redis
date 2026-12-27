@@ -461,6 +461,8 @@ XAddResult Store::xadd(const std::string& key, const std::string& id,
 
   stream->push_back(std::move(stream_entry));
 
+  stream_cv_.notify_all();
+
   return format_stream_id(resolved_id);
 }
 
@@ -513,8 +515,9 @@ XRangeResult Store::xrange(const std::string& key, std::string_view start,
   return XRangeError::WRONG_TYPE;
 }
 
-XReadMultiResult Store::xread(const std::vector<std::string>& keys,
-                              const std::vector<std::string>& ids) {
+XReadMultiResult Store::xread(
+    const std::vector<std::string>& keys, const std::vector<std::string>& ids,
+    std::optional<std::chrono::milliseconds> timeout) {
   std::vector<StreamId> parsed_ids;
   parsed_ids.reserve(ids.size());
 
@@ -531,22 +534,43 @@ XReadMultiResult Store::xread(const std::vector<std::string>& keys,
   std::vector<StreamReadResult> results;
   results.reserve(keys.size());
 
-  std::lock_guard lk(mutex_);
+  std::unique_lock lk(mutex_);
 
-  for (std::size_t i = 0; i < keys.size(); ++i) {
-    auto result = xread_locked(keys[i], parsed_ids[i]);
+  std::optional<XReadError> read_error;
 
-    if (const auto* error = std::get_if<XReadError>(&result)) {
-      return *error;
+  auto has_matching_entries = [&]() -> bool {
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+      auto result = xread_locked(keys[i], parsed_ids[i]);
+
+      if (const auto* error = std::get_if<XReadError>(&result)) {
+        read_error = *error;
+        return true;
+      }
+
+      auto& entries = std::get<Stream>(result);
+
+      if (entries.empty()) {
+        continue;
+      }
+
+      results.emplace_back(StreamReadResult{keys[i], std::move(entries)});
     }
 
-    auto& entries = std::get<Stream>(result);
+    return !results.empty();
+  };
 
-    if (entries.empty()) {
-      continue;
-    }
+  if (timeout == std::nullopt) {
+    has_matching_entries();
+  } else if (timeout == std::chrono::milliseconds::zero()) {
+    // Wait indefinitely if the timeout is zero.
 
-    results.emplace_back(StreamReadResult{keys[i], std::move(entries)});
+    stream_cv_.wait(lk, has_matching_entries);
+  } else {
+    stream_cv_.wait_for(lk, *timeout, has_matching_entries);
+  }
+
+  if (read_error.has_value()) {
+    return *read_error;
   }
 
   return results;

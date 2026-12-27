@@ -365,7 +365,8 @@ class Store {
   //   - Holds mutex_ throughout the entire read operation.
   //   - Prevents concurrent modifications while reading.
   XReadMultiResult xread(const std::vector<std::string>& keys,
-                         const std::vector<std::string>& ids);
+                         const std::vector<std::string>& ids,
+                         std::optional<std::chrono::milliseconds> timeout);
 
  private:
   // Retrieves stream entries with IDs strictly greater than the given ID.
@@ -410,6 +411,9 @@ class Store {
 
   std::unordered_map<std::string, std::deque<std::shared_ptr<Waiter>>>
       waiters_;  // Maps each list key to its FIFO queue of waiting clients.
+
+  // Notifies waiting readers when new stream entries are added.
+  std::condition_variable stream_cv_;
 };
 
 }  // namespace miniredis
