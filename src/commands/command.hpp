@@ -4,6 +4,7 @@
 #include <cctype>
 #include <chrono>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "../storage/store.hpp"
@@ -15,6 +16,8 @@ struct TransactionContext {
   bool active = false;
 
   std::vector<std::vector<std::string>> queued_commands;
+
+  std::unordered_set<std::string> watched_keys;
 };
 
 // Executes a command and generates a RESP-encoded response.

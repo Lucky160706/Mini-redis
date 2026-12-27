@@ -123,8 +123,10 @@ static std::string execute_exec(const std::vector<std::string>& args,
 static std::string execute_discard(const std::vector<std::string>& args,
                                    TransactionContext& transaction);
 
-// Handles WATCH and acknowledges the watch request.
-static std::string execute_watch(const std::vector<std::string>& args);
+// Registers watched keys for the current client or returns an error
+// if a transaction is already active.
+static std::string execute_watch(const std::vector<std::string>& args,
+                                 TransactionContext& transaction);
 
 // ============================================================
 // Public Command Dispatcher
@@ -140,7 +142,8 @@ std::string execute_command(const std::vector<std::string>& args, Store& store,
   const CommandType command = parse_command_type(args[0]);
 
   if (transaction.active && command != CommandType::MULTI &&
-      command != CommandType::EXEC && command != CommandType::DISCARD) {
+      command != CommandType::EXEC && command != CommandType::DISCARD &&
+      command != CommandType::WATCH) {
     transaction.queued_commands.push_back(args);
 
     return "+QUEUED\r\n";
@@ -202,7 +205,7 @@ std::string execute_command(const std::vector<std::string>& args, Store& store,
       return execute_discard(args, transaction);
 
     case CommandType::WATCH:
-      return execute_watch(args);
+      return execute_watch(args, transaction);
 
     case CommandType::UNKNOWN:
     default:
@@ -691,11 +694,20 @@ static std::string execute_discard(const std::vector<std::string>& args,
   return "+OK\r\n";
 }
 
-static std::string execute_watch(const std::vector<std::string>& args) {
+static std::string execute_watch(const std::vector<std::string>& args,
+                                 TransactionContext& transaction) {
   if (args.size() != 2) {
     return "-ERR wrong number of arguments for "
            "'WATCH' command\r\n";
   }
+
+  if (transaction.active) {
+    return "-ERR WATCH inside MULTI is not allowed\r\n";
+  }
+
+  const std::string& key = args[1];
+
+  transaction.watched_keys.insert(key);
 
   return "+OK\r\n";
 }
