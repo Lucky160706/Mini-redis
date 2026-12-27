@@ -25,6 +25,16 @@ enum class XRangeError { WRONG_TYPE, INVALID_ID };
 // Represents possible errors during a stream read.
 enum class XReadError { WRONG_TYPE, INVALID_ID };
 
+enum class IncrError {
+  KEY_NOT_FOUND,
+  WRONG_TYPE,
+  INVALID_INTEGER,
+  INTEGER_OVERFLOW
+};
+
+// Represents the incremented value or an increment error.
+using IncrResult = std::variant<std::int64_t, IncrError>;
+
 using Clock = std::chrono::steady_clock;
 
 // Represents an ordered sequence of field-value pairs.
@@ -367,6 +377,19 @@ class Store {
   XReadMultiResult xread(const std::vector<std::string>& keys,
                          const std::vector<std::string>& ids,
                          std::optional<std::chrono::milliseconds> timeout);
+
+  // Increments the integer value stored at the given key by one.
+  //
+  // Parameters:
+  //   - key: The key whose value will be incremented.
+  //
+  // Ensures:
+  //   - Returns the incremented integer on success.
+  //   - Stores the updated value as a string.
+  //   - Preserves the existing expiration time.
+  //   - Returns IncrError if the operation fails.
+  //   - Performs the read-modify-write operation atomically.
+  IncrResult incr(const std::string& key);
 
  private:
   // Retrieves stream entries with IDs strictly greater than the given ID.

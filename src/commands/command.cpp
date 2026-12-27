@@ -32,6 +32,7 @@ enum class CommandType {
   XADD,
   XRANGE,
   XREAD,
+  INCR,
   UNKNOWN
 };
 
@@ -101,6 +102,11 @@ static std::string execute_xrange(const std::vector<std::string>& args,
 static std::string execute_xread(const std::vector<std::string>& args,
                                  Store& store);
 
+// Executes INCR and returns the incremented value as a RESP integer,
+// or a RESP error if the operation fails.
+static std::string execute_incr(const std::vector<std::string>& args,
+                                Store& store);
+
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
@@ -157,6 +163,9 @@ std::string execute_command(const std::vector<std::string>& args,
     case CommandType::XREAD:
       return execute_xread(args, store);
 
+    case CommandType::INCR:
+      return execute_incr(args, store);
+
     case CommandType::UNKNOWN:
     default:
       return "-ERR unknown command\r\n";
@@ -210,6 +219,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::XRANGE;
   } else if (normalized == "XREAD") {
     return CommandType::XREAD;
+  } else if (normalized == "INCR") {
+    return CommandType::INCR;
   }
 
   return CommandType::UNKNOWN;
@@ -548,6 +559,38 @@ static std::string execute_xread(const std::vector<std::string>& args,
   }
 
   return "-ERR unknown XREAD result\r\n";
+}
+
+static std::string execute_incr(const std::vector<std::string>& args,
+                                Store& store) {
+  if (args.size() != 2) {
+    return "-ERR wrong number of arguments for "
+           "'INCR' command\r\n";
+  }
+  const std::string& key = args[1];
+
+  IncrResult result = store.incr(key);
+
+  if (const std::int64_t* value = std::get_if<std::int64_t>(&result)) {
+    return resp::encode_integer(*value);
+  }
+
+  switch (std::get<IncrError>(result)) {
+    case IncrError::KEY_NOT_FOUND:
+      return "-ERR no such key\r\n";
+
+    case IncrError::WRONG_TYPE:
+      return "-WRONGTYPE Operation against a key holding "
+             "the wrong kind of value\r\n";
+
+    case IncrError::INVALID_INTEGER:
+      return "-ERR value is not an integer or out of range\r\n";
+
+    case IncrError::INTEGER_OVERFLOW:
+      return "-ERR increment or decrement would overflow\r\n";
+  }
+
+  return "-ERR unknown INCR result\r\n";
 }
 
 }  // namespace miniredis

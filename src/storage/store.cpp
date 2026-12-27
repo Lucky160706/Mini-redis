@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -632,6 +633,45 @@ XReadResult Store::xread_locked(const std::string& key, const StreamId& id) {
   }
 
   return XReadError::WRONG_TYPE;
+}
+
+IncrResult Store::incr(const std::string& key) {
+  std::lock_guard lk(mutex_);
+  const auto it = data_.find(key);
+
+  if (it == data_.end()) {
+    return IncrError::KEY_NOT_FOUND;
+  }
+
+  auto& entry = it->second;
+
+  if (entry.expires_at && Clock::now() >= *entry.expires_at) {
+    data_.erase(it);
+    return IncrError::KEY_NOT_FOUND;
+  }
+
+  if (auto* value = std::get_if<std::string>(&entry.value)) {
+    std::int64_t number = 0;
+
+    auto [ptr, ec] =
+        std::from_chars(value->data(), value->data() + value->size(), number);
+
+    if (ec != std::errc{} || ptr != value->data() + value->size()) {
+      return IncrError::INVALID_INTEGER;
+    }
+
+    if (number == std::numeric_limits<std::int64_t>::max()) {
+      return IncrError::INTEGER_OVERFLOW;
+    }
+
+    number++;
+
+    *value = std::to_string(number);
+
+    return number;
+  }
+
+  return IncrError::WRONG_TYPE;
 }
 
 static std::optional<StreamId> parse_stream_id(std::string_view id) {
