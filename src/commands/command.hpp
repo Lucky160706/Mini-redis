@@ -3,8 +3,9 @@
 
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <string>
-#include <unordered_set>
+#include <unordered_map>
 #include <vector>
 
 #include "../storage/store.hpp"
@@ -17,7 +18,7 @@ struct TransactionContext {
 
   std::vector<std::vector<std::string>> queued_commands;
 
-  std::unordered_set<std::string> watched_keys;
+  std::unordered_map<std::string, std::uint64_t> watched_keys;
 };
 
 // Executes a command and generates a RESP-encoded response.

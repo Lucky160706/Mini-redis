@@ -386,6 +386,22 @@ class Store {
   //   - Performs the read-modify-write operation atomically.
   IncrResult incr(const std::string& key);
 
+  // Returns the current modification version of the given key.
+  //
+  // Parameters:
+  //   - key: The key whose modification version will be retrieved.
+  //
+  // Requires:
+  //   - The caller must not already hold mutex_.
+  //
+  // Ensures:
+  //   - Returns the recorded modification version if one exists.
+  //   - Returns 0 if the key has no recorded modification history.
+  //   - Does not create a new version entry.
+  //   - Does not modify the stored value or its modification version.
+  //   - Performs the version lookup in a thread-safe manner.
+  std::uint64_t get_key_version(const std::string& key);
+
  private:
   // Retrieves stream entries with IDs strictly greater than the given ID.
   //
@@ -403,6 +419,22 @@ class Store {
   //   - Does not modify stored stream entries.
   //   - Does not acquire or release mutex_.
   XReadResult xread_locked(const std::string& key, const StreamId& id);
+
+  // Advances the modification version of the given key.
+  //
+  // Parameters:
+  //   - key: The key whose modification version will be incremented.
+  //
+  // Requires:
+  //   - The caller must already hold mutex_.
+  //   - The key has been successfully modified.
+  //
+  // Ensures:
+  //   - Increments the existing modification version by one.
+  //   - Initializes the version to 1 if no modification history exists.
+  //   - Does not modify the actual stored value.
+  //   - Does not acquire or release mutex_.
+  void mark_modified_locked(const std::string& key);
 
   // Represents a stored value and its optional expiration time.
   struct Entry {
@@ -432,6 +464,9 @@ class Store {
 
   // Notifies waiting readers when new stream entries are added.
   std::condition_variable stream_cv_;
+
+  // Tracks modification versions for keys
+  std::unordered_map<std::string, std::uint64_t> key_versions_;
 };
 
 }  // namespace miniredis

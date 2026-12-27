@@ -115,7 +115,20 @@ static std::string execute_incr(const std::vector<std::string>& args,
 static std::string execute_multi(const std::vector<std::string>& args,
                                  TransactionContext& transaction);
 
-// Handles EXEC and returns an error when no transaction is active.
+// Executes queued commands if all watched keys remain unmodified.
+//
+// Parameters:
+//   - args: The parsed EXEC command.
+//   - store: The shared storage engine.
+//   - transaction: The current client's transaction context.
+//
+// Ensures:
+//   - Rejects EXEC if no transaction is active.
+//   - Aborts the transaction if any watched version has changed.
+//   - Executes queued commands in order if no conflict exists.
+//   - Returns a RESP null array if the transaction is aborted.
+//   - Returns an array of command results on successful execution.
+//   - Clears transaction and watch state when the transaction ends.
 static std::string execute_exec(const std::vector<std::string>& args,
                                 Store& store, TransactionContext& transaction);
 
@@ -123,10 +136,21 @@ static std::string execute_exec(const std::vector<std::string>& args,
 static std::string execute_discard(const std::vector<std::string>& args,
                                    TransactionContext& transaction);
 
-// Registers watched keys for the current client or returns an error
-// if a transaction is already active.
+// Records the current modification version of a watched key.
+//
+// Parameters:
+//   - args: The parsed WATCH command and its key.
+//   - store: The shared storage engine.
+//   - transaction: The current client's transaction context.
+//
+// Ensures:
+//   - Records the key's version when it is first watched.
+//   - Preserves the original version if the key is already watched.
+//   - Rejects WATCH inside an active transaction.
+//   - Does not modify shared storage.
+//   - Returns a RESP success or error response.
 static std::string execute_watch(const std::vector<std::string>& args,
-                                 TransactionContext& transaction);
+                                 Store& store, TransactionContext& transaction);
 
 // ============================================================
 // Public Command Dispatcher
@@ -205,7 +229,7 @@ std::string execute_command(const std::vector<std::string>& args, Store& store,
       return execute_discard(args, transaction);
 
     case CommandType::WATCH:
-      return execute_watch(args, transaction);
+      return execute_watch(args, store, transaction);
 
     case CommandType::UNKNOWN:
     default:
@@ -662,6 +686,17 @@ static std::string execute_exec(const std::vector<std::string>& args,
     return "-ERR EXEC without MULTI\r\n";
   }
 
+  // Validate all watched versions before executing queued commands.
+  for (const auto& [key, observed_version] : transaction.watched_keys) {
+    if (observed_version != store.get_key_version(key)) {
+      transaction.active = false;
+      transaction.queued_commands.clear();
+      transaction.watched_keys.clear();
+
+      return "*-1\r\n";
+    }
+  }
+
   transaction.active = false;
 
   std::string response =
@@ -695,6 +730,7 @@ static std::string execute_discard(const std::vector<std::string>& args,
 }
 
 static std::string execute_watch(const std::vector<std::string>& args,
+                                 Store& store,
                                  TransactionContext& transaction) {
   if (args.size() != 2) {
     return "-ERR wrong number of arguments for "
@@ -707,7 +743,7 @@ static std::string execute_watch(const std::vector<std::string>& args,
 
   const std::string& key = args[1];
 
-  transaction.watched_keys.insert(key);
+  transaction.watched_keys.try_emplace(key, store.get_key_version(key));
 
   return "+OK\r\n";
 }

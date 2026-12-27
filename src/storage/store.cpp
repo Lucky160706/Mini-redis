@@ -112,6 +112,9 @@ void Store::set(const std::string& key, const std::string& value,
     entry.expires_at = Clock::now() + *ttl;
   }
   data_[key] = std::move(entry);
+
+  // Record the modification for WATCH conflict detection.
+  ++key_versions_[key];
 }
 
 std::optional<std::string> Store::get(const std::string& key) {
@@ -635,6 +638,10 @@ XReadResult Store::xread_locked(const std::string& key, const StreamId& id) {
   return XReadError::WRONG_TYPE;
 }
 
+void Store::mark_modified_locked(const std::string& key) {
+  ++key_versions_[key];
+}
+
 IncrResult Store::incr(const std::string& key) {
   std::lock_guard lk(mutex_);
   const auto it = data_.find(key);
@@ -674,6 +681,18 @@ IncrResult Store::incr(const std::string& key) {
   }
 
   return IncrError::WRONG_TYPE;
+}
+
+std::uint64_t Store::get_key_version(const std::string& key) {
+  std::lock_guard lk(mutex_);
+
+  const auto it = key_versions_.find(key);
+
+  if (it == key_versions_.end()) {
+    return std::uint64_t{0};
+  }
+
+  return it->second;
 }
 
 static std::optional<StreamId> parse_stream_id(std::string_view id) {
