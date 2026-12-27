@@ -513,9 +513,46 @@ XRangeResult Store::xrange(const std::string& key, std::string_view start,
   return XRangeError::WRONG_TYPE;
 }
 
-XReadResult Store::xread(const std::string& key, std::string_view id) {
+XReadMultiResult Store::xread(const std::vector<std::string>& keys,
+                              const std::vector<std::string>& ids) {
+  std::vector<StreamId> parsed_ids;
+  parsed_ids.reserve(ids.size());
+
+  for (const auto& id : ids) {
+    const auto parsed_id = parse_range_id(id, 0);
+
+    if (!parsed_id.has_value()) {
+      return XReadError::INVALID_ID;
+    }
+
+    parsed_ids.push_back(*parsed_id);
+  }
+
+  std::vector<StreamReadResult> results;
+  results.reserve(keys.size());
+
   std::lock_guard lk(mutex_);
 
+  for (std::size_t i = 0; i < keys.size(); ++i) {
+    auto result = xread_locked(keys[i], parsed_ids[i]);
+
+    if (const auto* error = std::get_if<XReadError>(&result)) {
+      return *error;
+    }
+
+    auto& entries = std::get<Stream>(result);
+
+    if (entries.empty()) {
+      continue;
+    }
+
+    results.emplace_back(StreamReadResult{keys[i], std::move(entries)});
+  }
+
+  return results;
+}
+
+XReadResult Store::xread_locked(const std::string& key, const StreamId& id) {
   const auto it = data_.find(key);
 
   if (it == data_.end()) {
@@ -530,14 +567,8 @@ XReadResult Store::xread(const std::string& key, std::string_view id) {
   }
 
   if (const auto* stream = std::get_if<Stream>(&entry.value)) {
-    const auto parsed_start = parse_range_id(id, 0);
-
-    if (!parsed_start.has_value()) {
-      return XReadError::INVALID_ID;
-    }
-
     auto start =
-        std::upper_bound(stream->begin(), stream->end(), *parsed_start,
+        std::upper_bound(stream->begin(), stream->end(), id,
                          [](const StreamId& id, const StreamEntry& entry) {
                            return is_stream_id_less(id, entry.id);
                          });

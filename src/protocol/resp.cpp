@@ -73,15 +73,18 @@ std::string encode_stream_entries(const std::vector<StreamEntry>& entries) {
   return encoded_str;
 }
 
-std::string encode_stream_read(const std::string& key, const Stream& entries) {
-  if (entries.empty()) {
+std::string encode_stream_read(const std::vector<StreamReadResult>& streams) {
+  if (streams.empty()) {
     return "*-1\r\n";
   }
 
-  std::string encoded_str = "*1\r\n*2\r\n";
+  std::string encoded_str = "*" + std::to_string(streams.size()) + "\r\n";
 
-  encoded_str += encode_bulk_string(key);
-  encoded_str += encode_stream_entries(entries);
+  for (const auto& [key, entries] : streams) {
+    encoded_str += "*2\r\n";
+    encoded_str += encode_bulk_string(key);
+    encoded_str += encode_stream_entries(entries);
+  }
 
   return encoded_str;
 }

@@ -57,15 +57,15 @@ std::string encode_simple_string(const std::string& value);
 //   - Returns "*0\r\n" if entries is empty.
 std::string encode_stream_entries(const std::vector<StreamEntry>& entries);
 
-// Encodes stream read results as a nested RESP array.
+// Encodes results from one or more streams as a nested RESP array.
 //
 // Ensures:
-//   - Encodes the result as [[key, [[id, [field, value, ...]], ...]]].
-//   - Encodes the stream key and entry IDs as bulk strings.
-//   - Preserves entry order and field-value order.
-//   - Returns "*-1\r\n" if entries is empty.
-//   - Does not modify the key or entries.
-std::string encode_stream_read(const std::string& key, const Stream& entries);
+//   - Encodes each stream as [key, [[id, [field, value, ...]], ...]].
+//   - Encodes stream keys, entry IDs, fields, and values as bulk strings.
+//   - Preserves stream order, entry order, and field-value order.
+//   - Returns "*-1\r\n" if streams is empty.
+//   - Does not modify the input streams.
+std::string encode_stream_read(const std::vector<StreamReadResult>& streams);
 
 }  // namespace miniredis::resp
 

@@ -51,6 +51,12 @@ struct StreamEntry {
 // Stores stream entries in insertion order.
 using Stream = std::vector<StreamEntry>;
 
+// Represents matching entries from a named stream.
+struct StreamReadResult {
+  std::string key;
+  Stream entries;
+};
+
 // Represents an ordered collection of strings.
 using List = std::deque<std::string>;
 
@@ -65,6 +71,10 @@ using XRangeResult = std::variant<Stream, XRangeError>;
 
 // Represents matching stream entries or a stream read error.
 using XReadResult = std::variant<Stream, XReadError>;
+
+// Represents results from multiple streams or a read error.
+using XReadMultiResult =
+    std::variant<std::vector<StreamReadResult>, XReadError>;
 
 using ResolveIdResult = std::variant<StreamId, XAddError>;
 
@@ -330,23 +340,51 @@ class Store {
   XRangeResult xrange(const std::string& key, std::string_view start,
                       std::string_view end);
 
-  // Retrieves stream entries strictly greater than the specified ID.
+  // Reads entries with IDs strictly greater than the requested IDs.
   //
   // Parameters:
-  //   - key: The stream key.
-  //   - id: The exclusive lower ID boundary.
+  //   - keys: The stream keys to read.
+  //   - ids: The exclusive lower ID boundaries, one per key.
+  //          Missing sequence numbers default to 0.
+  //
+  // Requires:
+  //   - keys and ids must be non-empty and have the same size.
   //
   // Ensures:
-  //   - Returns copies of entries with IDs greater than id.
-  //   - Returns entries in increasing ID order.
-  //   - Returns an empty vector if the key does not exist.
+  //   - Returns matching entries grouped by key, in request order.
+  //   - Returns entries within each stream in increasing ID order.
+  //   - Skips missing, expired, or non-matching streams.
   //   - Returns an empty vector if no entries match.
-  //   - Returns WRONG_TYPE if the key contains a non-stream value.
-  //   - Returns INVALID_ID if the ID is invalid.
-  //   - Does not modify stored stream entries.
-  XReadResult xread(const std::string& key, std::string_view id);
+  //   - Returns XReadError::INVALID_ID for invalid IDs.
+  //   - Returns XReadError::WRONG_TYPE for existing, unexpired non-stream
+  //   values.
+  //   - Returns copies without modifying stored stream entries.
+  //   - May remove expired keys.
+  //
+  // Thread Safety:
+  //   - Holds mutex_ throughout the entire read operation.
+  //   - Prevents concurrent modifications while reading.
+  XReadMultiResult xread(const std::vector<std::string>& keys,
+                         const std::vector<std::string>& ids);
 
  private:
+  // Retrieves stream entries with IDs strictly greater than the given ID.
+  //
+  // Parameters:
+  //   - key: The key of the stream to read.
+  //   - id: The exclusive lower ID boundary.
+  //
+  // Requires:
+  //   - The caller must hold mutex_.
+  //
+  // Ensures:
+  //   - Returns copies of matching entries in increasing ID order.
+  //   - Returns an empty Stream if the key does not exist or no entries match.
+  //   - Returns XReadError::WRONG_TYPE if the key contains a non-stream value.
+  //   - Does not modify stored stream entries.
+  //   - Does not acquire or release mutex_.
+  XReadResult xread_locked(const std::string& key, const StreamId& id);
+
   // Represents a stored value and its optional expiration time.
   struct Entry {
     Value value;  // The stored string value.

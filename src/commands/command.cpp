@@ -96,7 +96,8 @@ static std::string execute_xadd(const std::vector<std::string>& args,
 static std::string execute_xrange(const std::vector<std::string>& args,
                                   Store& store);
 
-// Executes XREAD and returns matching entries grouped by stream key.
+// Executes XREAD for one or more streams and returns matching entries
+// grouped by stream key as a RESP array, or a null array if none match.
 static std::string execute_xread(const std::vector<std::string>& args,
                                  Store& store);
 
@@ -479,21 +480,35 @@ static std::string execute_xrange(const std::vector<std::string>& args,
 
 static std::string execute_xread(const std::vector<std::string>& args,
                                  Store& store) {
-  if (args.size() != 4) {
+  if (args.size() < 4) {
     return "-ERR wrong number of arguments for "
            "'XREAD' command\r\n";
   }
 
-  if (args[1] != "STREAMS" && args[1] != "streams") {
+  if (normalize(args[1]) != "STREAMS") {
     return "-ERR syntax error\r\n";
   }
 
-  const std::string& key = args[2];
+  // The number of keys must equal the number of IDs.
+  if ((args.size() - 2) % 2 != 0) {
+    return "-ERR Unbalanced XREAD list of streams: "
+           "for each stream key an ID or '$' must be specified\r\n";
+  }
 
-  const auto result = store.xread(key, args[3]);
+  const std::size_t stream_count = (args.size() - 2) / 2;
 
-  if (const auto* stream = std::get_if<Stream>(&result)) {
-    return resp::encode_stream_read(key, *stream);
+  const auto keys_begin = args.begin() + 2;
+  const auto ids_begin = keys_begin + stream_count;
+
+  // Extract stream keys and their corresponding IDs.
+  const std::vector<std::string> keys(keys_begin, ids_begin);
+  const std::vector<std::string> ids(ids_begin, args.end());
+
+  const auto result = store.xread(keys, ids);
+
+  if (const auto* streams =
+          std::get_if<std::vector<StreamReadResult>>(&result)) {
+    return resp::encode_stream_read(*streams);
   }
 
   switch (std::get<XReadError>(result)) {
