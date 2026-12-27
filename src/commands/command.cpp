@@ -576,9 +576,6 @@ static std::string execute_incr(const std::vector<std::string>& args,
   }
 
   switch (std::get<IncrError>(result)) {
-    case IncrError::KEY_NOT_FOUND:
-      return "-ERR no such key\r\n";
-
     case IncrError::WRONG_TYPE:
       return "-WRONGTYPE Operation against a key holding "
              "the wrong kind of value\r\n";

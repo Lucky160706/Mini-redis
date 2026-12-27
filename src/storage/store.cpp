@@ -640,14 +640,16 @@ IncrResult Store::incr(const std::string& key) {
   const auto it = data_.find(key);
 
   if (it == data_.end()) {
-    return IncrError::KEY_NOT_FOUND;
+    data_[key].value = std::to_string(1);
+    return std::int64_t{1};
   }
 
   auto& entry = it->second;
 
   if (entry.expires_at && Clock::now() >= *entry.expires_at) {
-    data_.erase(it);
-    return IncrError::KEY_NOT_FOUND;
+    entry.value = std::to_string(1);
+    entry.expires_at.reset();
+    return std::int64_t{1};
   }
 
   if (auto* value = std::get_if<std::string>(&entry.value)) {

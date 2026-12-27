@@ -25,12 +25,7 @@ enum class XRangeError { WRONG_TYPE, INVALID_ID };
 // Represents possible errors during a stream read.
 enum class XReadError { WRONG_TYPE, INVALID_ID };
 
-enum class IncrError {
-  KEY_NOT_FOUND,
-  WRONG_TYPE,
-  INVALID_INTEGER,
-  INTEGER_OVERFLOW
-};
+enum class IncrError { WRONG_TYPE, INVALID_INTEGER, INTEGER_OVERFLOW };
 
 // Represents the incremented value or an increment error.
 using IncrResult = std::variant<std::int64_t, IncrError>;
