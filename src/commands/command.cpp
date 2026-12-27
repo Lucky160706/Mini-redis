@@ -33,6 +33,7 @@ enum class CommandType {
   XRANGE,
   XREAD,
   INCR,
+  MULTI,
   UNKNOWN
 };
 
@@ -107,6 +108,9 @@ static std::string execute_xread(const std::vector<std::string>& args,
 static std::string execute_incr(const std::vector<std::string>& args,
                                 Store& store);
 
+// Handles MULTI and returns a RESP simple string on success.
+static std::string execute_multi(const std::vector<std::string>& args);
+
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
@@ -166,6 +170,9 @@ std::string execute_command(const std::vector<std::string>& args,
     case CommandType::INCR:
       return execute_incr(args, store);
 
+    case CommandType::MULTI:
+      return execute_multi(args);
+
     case CommandType::UNKNOWN:
     default:
       return "-ERR unknown command\r\n";
@@ -221,6 +228,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::XREAD;
   } else if (normalized == "INCR") {
     return CommandType::INCR;
+  } else if (normalized == "MULTI") {
+    return CommandType::MULTI;
   }
 
   return CommandType::UNKNOWN;
@@ -588,6 +597,15 @@ static std::string execute_incr(const std::vector<std::string>& args,
   }
 
   return "-ERR unknown INCR result\r\n";
+}
+
+static std::string execute_multi(const std::vector<std::string>& args) {
+  if (args.size() != 1) {
+    return "-ERR wrong number of arguments for "
+           "'MULTI' command\r\n";
+  }
+
+  return "+OK\r\n";
 }
 
 }  // namespace miniredis
