@@ -521,20 +521,51 @@ XReadMultiResult Store::xread(
   std::vector<StreamId> parsed_ids;
   parsed_ids.reserve(ids.size());
 
-  for (const auto& id : ids) {
-    const auto parsed_id = parse_range_id(id, 0);
-
-    if (!parsed_id.has_value()) {
-      return XReadError::INVALID_ID;
-    }
-
-    parsed_ids.push_back(*parsed_id);
-  }
-
   std::vector<StreamReadResult> results;
   results.reserve(keys.size());
 
   std::unique_lock lk(mutex_);
+
+  // Resolves all requested IDs while holding mutex_.
+  auto resolve_ids = [&]() -> std::optional<XReadError> {
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+      if (ids[i] == "$") {
+        auto it = data_.find(keys[i]);
+
+        if (it == data_.end()) {
+          parsed_ids.push_back(StreamId{0, 0});
+          continue;
+        }
+
+        if (const auto* stream = std::get_if<Stream>(&it->second.value)) {
+          if (stream->empty()) {
+            parsed_ids.push_back(StreamId{0, 0});
+
+          } else {
+            parsed_ids.push_back(stream->back().id);
+          }
+        } else {
+          return XReadError::WRONG_TYPE;
+        }
+
+        continue;
+      }
+      const auto parsed_id = parse_range_id(ids[i], 0);
+
+      if (!parsed_id.has_value()) {
+        return XReadError::INVALID_ID;
+      }
+
+      parsed_ids.push_back(*parsed_id);
+    }
+
+    return std::nullopt;
+  };
+
+  // Resolve IDs once before reading or waiting.
+  if (const auto error = resolve_ids()) {
+    return *error;
+  }
 
   std::optional<XReadError> read_error;
 
