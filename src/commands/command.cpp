@@ -36,6 +36,7 @@ enum class CommandType {
   MULTI,
   EXEC,
   DISCARD,
+  WATCH,
   UNKNOWN
 };
 
@@ -122,6 +123,9 @@ static std::string execute_exec(const std::vector<std::string>& args,
 static std::string execute_discard(const std::vector<std::string>& args,
                                    TransactionContext& transaction);
 
+// Handles WATCH and acknowledges the watch request.
+static std::string execute_watch(const std::vector<std::string>& args);
+
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
@@ -197,6 +201,9 @@ std::string execute_command(const std::vector<std::string>& args, Store& store,
     case CommandType::DISCARD:
       return execute_discard(args, transaction);
 
+    case CommandType::WATCH:
+      return execute_watch(args);
+
     case CommandType::UNKNOWN:
     default:
       return "-ERR unknown command\r\n";
@@ -258,6 +265,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::EXEC;
   } else if (normalized == "DISCARD") {
     return CommandType::DISCARD;
+  } else if (normalized == "WATCH") {
+    return CommandType::WATCH;
   }
 
   return CommandType::UNKNOWN;
@@ -678,6 +687,15 @@ static std::string execute_discard(const std::vector<std::string>& args,
   transaction.active = false;
 
   transaction.queued_commands.clear();
+
+  return "+OK\r\n";
+}
+
+static std::string execute_watch(const std::vector<std::string>& args) {
+  if (args.size() != 2) {
+    return "-ERR wrong number of arguments for "
+           "'WATCH' command\r\n";
+  }
 
   return "+OK\r\n";
 }
