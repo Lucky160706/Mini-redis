@@ -13,6 +13,8 @@ namespace miniredis {
 // Maintains transaction state for an individual client connection.
 struct TransactionContext {
   bool active = false;
+
+  std::vector<std::vector<std::string>> queued_commands;
 };
 
 // Executes a command and generates a RESP-encoded response.

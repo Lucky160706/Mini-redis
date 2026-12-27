@@ -115,7 +115,7 @@ static std::string execute_multi(const std::vector<std::string>& args,
 
 // Handles EXEC and returns an error when no transaction is active.
 static std::string execute_exec(const std::vector<std::string>& args,
-                                TransactionContext& transaction);
+                                Store& store, TransactionContext& transaction);
 
 // ============================================================
 // Public Command Dispatcher
@@ -129,6 +129,13 @@ std::string execute_command(const std::vector<std::string>& args, Store& store,
   }
 
   const CommandType command = parse_command_type(args[0]);
+
+  if (transaction.active && command != CommandType::MULTI &&
+      command != CommandType::EXEC) {
+    transaction.queued_commands.push_back(args);
+
+    return "+QUEUED\r\n";
+  }
 
   switch (command) {
     case CommandType::PING:
@@ -180,7 +187,7 @@ std::string execute_command(const std::vector<std::string>& args, Store& store,
       return execute_multi(args, transaction);
 
     case CommandType::EXEC:
-      return execute_exec(args, transaction);
+      return execute_exec(args, store, transaction);
 
     case CommandType::UNKNOWN:
     default:
@@ -623,7 +630,7 @@ static std::string execute_multi(const std::vector<std::string>& args,
 }
 
 static std::string execute_exec(const std::vector<std::string>& args,
-                                TransactionContext& transaction) {
+                                Store& store, TransactionContext& transaction) {
   if (args.size() != 1) {
     return "-ERR wrong number of arguments for "
            "'EXEC' command\r\n";
@@ -632,6 +639,14 @@ static std::string execute_exec(const std::vector<std::string>& args,
   if (!transaction.active) {
     return "-ERR EXEC without MULTI\r\n";
   }
+
+  auto& queue = transaction.queued_commands;
+
+  for (std::size_t i = 0; i < queue.size(); ++i) {
+    execute_command(queue[i], store, transaction);
+  }
+
+  queue.clear();
 
   transaction.active = false;
 
