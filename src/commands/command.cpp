@@ -37,6 +37,7 @@ enum class CommandType {
   EXEC,
   DISCARD,
   WATCH,
+  UNWATCH,
   UNKNOWN
 };
 
@@ -152,6 +153,20 @@ static std::string execute_discard(const std::vector<std::string>& args,
 static std::string execute_watch(const std::vector<std::string>& args,
                                  Store& store, TransactionContext& transaction);
 
+// Clears all watched keys associated with the current client.
+//
+// Parameters:
+//   - args: The parsed UNWATCH command.
+//   - transaction: The current client's transaction context.
+//
+// Ensures:
+//   - Clears all previously watched keys on success.
+//   - Preserves queued commands and the transaction's active state.
+//   - Does not modify shared storage or key versions.
+//   - Returns a RESP success or argument error response.
+static std::string execute_unwatch(const std::vector<std::string>& args,
+                                   TransactionContext& transaction);
+
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
@@ -231,6 +246,9 @@ std::string execute_command(const std::vector<std::string>& args, Store& store,
     case CommandType::WATCH:
       return execute_watch(args, store, transaction);
 
+    case CommandType::UNWATCH:
+      return execute_unwatch(args, transaction);
+
     case CommandType::UNKNOWN:
     default:
       return "-ERR unknown command\r\n";
@@ -294,6 +312,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::DISCARD;
   } else if (normalized == "WATCH") {
     return CommandType::WATCH;
+  } else if (normalized == "UNWATCH") {
+    return CommandType::UNWATCH;
   }
 
   return CommandType::UNKNOWN;
@@ -746,6 +766,19 @@ static std::string execute_watch(const std::vector<std::string>& args,
     transaction.watched_keys.try_emplace(args[i],
                                          store.get_key_version(args[i]));
   }
+
+  return "+OK\r\n";
+}
+
+static std::string execute_unwatch(const std::vector<std::string>& args,
+                                   TransactionContext& transaction) {
+  if (args.size() != 1) {
+    return "-ERR wrong number of arguments "
+           "for "
+           "'UNWATCH' command\r\n";
+  }
+
+  transaction.watched_keys.clear();
 
   return "+OK\r\n";
 }
