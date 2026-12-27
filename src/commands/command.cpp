@@ -742,9 +742,10 @@ static std::string execute_watch(const std::vector<std::string>& args,
     return "-ERR WATCH inside MULTI is not allowed\r\n";
   }
 
-  const std::string& key = args[1];
-
-  transaction.watched_keys.try_emplace(key, store.get_key_version(key));
+  for (std::size_t i = 1; i < args.size(); ++i) {
+    transaction.watched_keys.try_emplace(args[i],
+                                         store.get_key_version(args[i]));
+  }
 
   return "+OK\r\n";
 }
