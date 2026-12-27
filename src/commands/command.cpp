@@ -732,7 +732,7 @@ static std::string execute_discard(const std::vector<std::string>& args,
 static std::string execute_watch(const std::vector<std::string>& args,
                                  Store& store,
                                  TransactionContext& transaction) {
-  if (args.size() != 2) {
+  if (args.size() < 2) {
     return "-ERR wrong number of arguments for "
            "'WATCH' command\r\n";
   }
