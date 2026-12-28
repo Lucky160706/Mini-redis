@@ -37,6 +37,7 @@ enum class CommandType {
   WATCH,
   UNWATCH,
   INFO,
+  REPLCONF,
   UNKNOWN
 };
 
@@ -168,22 +169,32 @@ static std::string execute_watch(const std::vector<std::string>& args,
 static std::string execute_unwatch(const std::vector<std::string>& args,
                                    TransactionContext& transaction);
 
-// Returns server information for the requested INFO section.
+// Returns server information, including its role and replication state.
 //
 // Parameters:
-//   - args: The parsed INFO command and its arguments.
-//   - config: The server's startup configuration.
+//   args: Parsed INFO command and its arguments.
+//   config: Server configuration containing its role.
+//   replication: Current replication ID and offset.
 //
-// Requires:
-//   - args contains the INFO command.
+// Returns:
+//   Replication information as a RESP bulk string,
+//   or a RESP error if the argument count is invalid.
 //
-// Ensures:
-//   - Returns replication information as a RESP bulk string.
-//   - Reports the configured server role.
-//   - Does not modify server configuration or shared storage.
+// Note:
+//   Does not modify server configuration or replication state.
 static std::string execute_info(const std::vector<std::string>& args,
                                 const ServerConfig& config,
                                 const ReplicationState& replication);
+
+// Acknowledges a replication configuration request from a replica.
+//
+// Parameters:
+//   - args: The command and its arguments.
+//
+// Ensures:
+//   - Returns a RESP simple string acknowledging the command.
+//   - Does not modify database or replication state.
+static std::string execute_replconf(const std::vector<std::string>& args);
 
 // ============================================================
 // Public Command Dispatcher
@@ -272,6 +283,9 @@ std::string execute_command(const std::vector<std::string>& args, Store& store,
     case CommandType::INFO:
       return execute_info(args, config, replication);
 
+    case CommandType::REPLCONF:
+      return execute_replconf(args);
+
     case CommandType::UNKNOWN:
     default:
       return "-ERR unknown command\r\n";
@@ -339,6 +353,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::UNWATCH;
   } else if (normalized == "INFO") {
     return CommandType::INFO;
+  } else if (normalized == "REPLCONF") {
+    return CommandType::REPLCONF;
   }
 
   return CommandType::UNKNOWN;
@@ -838,6 +854,16 @@ static std::string execute_info(const std::vector<std::string>& args,
   info += "master_repl_offset:" + std::to_string(replication.offset);
 
   return resp::encode_bulk_string(info);
+}
+
+static std::string execute_replconf(const std::vector<std::string>& args) {
+  if (args.size() != 3) {
+    return "-ERR wrong number of arguments "
+           "for "
+           "'REPLCONF' command\r\n";
+  }
+
+  return resp::encode_simple_string("OK");
 }
 
 }  // namespace miniredis
