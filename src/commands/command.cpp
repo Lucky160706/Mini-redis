@@ -1,13 +1,5 @@
 #include "command.hpp"
 
-#include <cctype>
-#include <chrono>
-#include <cstdint>
-#include <span>
-#include <string>
-#include <string_view>
-#include <vector>
-
 namespace miniredis {
 
 // ============================================================
@@ -39,6 +31,7 @@ enum class CommandType {
   INFO,
   REPLCONF,
   PSYNC,
+  CONFIG,
   UNKNOWN
 };
 
@@ -209,106 +202,147 @@ static std::string execute_replconf(const std::vector<std::string>& args);
 //     the replication ID, and the replication offset.
 //   - Does not modify replication state.
 //   - Does not transfer the database snapshot.
-static std::string execute_psync(const std::vector<std::string>& args,
-                                 const ReplicationState& replication);
+static CommandResult execute_psync(const std::vector<std::string>& args,
+                                   const ReplicationState& replication);
+
+// Retrieves the requested server configuration parameter.
+//
+// Parameters:
+//   - args: The CONFIG command, subcommand, and parameter name.
+//   - config: The server's current configuration.
+//
+// Ensures:
+//   - Returns the requested parameter as a RESP array.
+//   - Does not modify the server configuration.
+static std::string execute_config(const std::vector<std::string>& args,
+                                  const ServerConfig& config);
 
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
 
 // Executes or queues a command using the server's configuration.
-std::string execute_command(const std::vector<std::string>& args, Store& store,
-                            TransactionContext& transaction,
-                            const ServerConfig& config,
-                            ReplicationState& replication) {
+CommandResult execute_command(const std::vector<std::string>& args,
+                              Store& store, TransactionContext& transaction,
+                              const ServerConfig& config,
+                              ReplicationState& replication) {
   if (args.empty()) {
-    return "-ERR empty command\r\n";
+    return {"-ERR empty command\r\n"};
   }
 
   const CommandType command = parse_command_type(args[0]);
 
+  // Replication handshakes cannot be queued inside a transaction.
+  if (transaction.active && command == CommandType::PSYNC) {
+    return {"-ERR PSYNC inside MULTI is not allowed\r\n"};
+  }
+
+  // Queue commands while a transaction is active.
   if (transaction.active && command != CommandType::MULTI &&
       command != CommandType::EXEC && command != CommandType::DISCARD &&
       command != CommandType::WATCH) {
     transaction.queued_commands.push_back(args);
 
-    return "+QUEUED\r\n";
+    return {"+QUEUED\r\n"};
   }
 
   switch (command) {
     case CommandType::PING:
-      return execute_ping();
+      return {execute_ping()};
 
     case CommandType::ECHO:
-      return execute_echo(args);
+      return {execute_echo(args)};
 
-    case CommandType::SET:
-      return execute_set(args, store);
+    case CommandType::SET: {
+      std::string response = execute_set(args, store);
+
+      const bool should_propagate = (response == "+OK\r\n");
+
+      return {
+          std::move(response),
+          ConnectionAction::NONE,
+          should_propagate,
+      };
+    }
 
     case CommandType::GET:
-      return execute_get(args, store);
+      return {execute_get(args, store)};
 
     case CommandType::RPUSH:
-      return execute_rpush(args, store);
+      return {execute_rpush(args, store)};
 
     case CommandType::LPUSH:
-      return execute_lpush(args, store);
+      return {execute_lpush(args, store)};
 
     case CommandType::LRANGE:
-      return execute_lrange(args, store);
+      return {execute_lrange(args, store)};
 
     case CommandType::LLEN:
-      return execute_llen(args, store);
+      return {execute_llen(args, store)};
 
     case CommandType::LPOP:
-      return execute_lpop(args, store);
+      return {execute_lpop(args, store)};
 
     case CommandType::BLPOP:
-      return execute_blpop(args, store);
+      return {execute_blpop(args, store)};
 
     case CommandType::TYPE:
-      return execute_type(args, store);
+      return {execute_type(args, store)};
 
     case CommandType::XADD:
-      return execute_xadd(args, store);
+      return {execute_xadd(args, store)};
 
     case CommandType::XRANGE:
-      return execute_xrange(args, store);
+      return {execute_xrange(args, store)};
 
     case CommandType::XREAD:
-      return execute_xread(args, store);
+      return {execute_xread(args, store)};
 
     case CommandType::INCR:
-      return execute_incr(args, store);
+      return {execute_incr(args, store)};
 
     case CommandType::MULTI:
-      return execute_multi(args, transaction);
+      return {execute_multi(args, transaction)};
 
     case CommandType::EXEC:
-      return execute_exec(args, store, transaction, config, replication);
+      return {execute_exec(args, store, transaction, config, replication)};
 
     case CommandType::DISCARD:
-      return execute_discard(args, transaction);
+      return {execute_discard(args, transaction)};
 
     case CommandType::WATCH:
-      return execute_watch(args, store, transaction);
+      return {execute_watch(args, store, transaction)};
 
     case CommandType::UNWATCH:
-      return execute_unwatch(args, transaction);
+      return {execute_unwatch(args, transaction)};
 
     case CommandType::INFO:
-      return execute_info(args, config, replication);
+      return {execute_info(args, config, replication)};
 
     case CommandType::REPLCONF:
-      return execute_replconf(args);
+      return {execute_replconf(args)};
 
     case CommandType::PSYNC:
+      if (config.role != ServerRole::MASTER) {
+        return {"-ERR PSYNC requires a master server\r\n"};
+      }
+
       return execute_psync(args, replication);
+
+    case CommandType::CONFIG:
+      return {execute_config(args, config)};
 
     case CommandType::UNKNOWN:
     default:
-      return "-ERR unknown command\r\n";
+      return {"-ERR unknown command\r\n"};
   }
+}
+
+// Returns whether the command belongs to the supported write commands.
+bool is_write_command(std::string_view command) {
+  return command == "SET" || command == "INCR" || command == "LPUSH" ||
+         command == "RPUSH" || command == "LPOP" || command == "BLPOP" ||
+         command == "XADD";
 }
 
 // ============================================================
@@ -376,6 +410,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::REPLCONF;
   } else if (normalized == "PSYNC") {
     return CommandType::PSYNC;
+  } else if (normalized == "CONFIG") {
+    return CommandType::CONFIG;
   }
 
   return CommandType::UNKNOWN;
@@ -790,7 +826,8 @@ static std::string execute_exec(const std::vector<std::string>& args,
   // Execute queued commands in their original order.
   for (const auto& command : transaction.queued_commands) {
     response +=
-        execute_command(command, store, transaction, config, replication);
+        execute_command(command, store, transaction, config, replication)
+            .response;
   }
 
   // Reset transaction and watch state after successful execution.
@@ -887,12 +924,13 @@ static std::string execute_replconf(const std::vector<std::string>& args) {
   return resp::encode_simple_string("OK");
 }
 
-static std::string execute_psync(const std::vector<std::string>& args,
-                                 const ReplicationState& replication) {
+static CommandResult execute_psync(const std::vector<std::string>& args,
+                                   const ReplicationState& replication) {
   if (args.size() != 3) {
-    return "-ERR wrong number of arguments "
-           "for "
-           "'PSYNC' command\r\n";
+    return {
+        "-ERR wrong number of arguments "
+        "for "
+        "'PSYNC' command\r\n"};
   }
 
   std::string response = resp::encode_simple_string(
@@ -900,7 +938,34 @@ static std::string execute_psync(const std::vector<std::string>& args,
 
   response += resp::encode_rdb_transfer(rdb::empty_snapshot());
 
-  return response;
+  return {response, ConnectionAction::REGISTER_REPLICA};
+}
+
+static std::string execute_config(const std::vector<std::string>& args,
+                                  const ServerConfig& config) {
+  if (args.size() != 3) {
+    return "-ERR wrong number of arguments "
+           "for "
+           "'CONFIG' command\r\n";
+  }
+
+  const std::string& subcommand = args[1];
+
+  const std::string& parameter = args[2];
+
+  if (subcommand != "GET") {
+    return "-ERR unsupported CONFIG subcommand\r\n";
+  }
+
+  if (parameter == "dir") {
+    return resp::encode_array({parameter, config.dir});
+  }
+
+  if (parameter == "dbfilename") {
+    return resp::encode_array({parameter, config.dbfilename});
+  }
+
+  return resp::encode_array({});
 }
 
 }  // namespace miniredis

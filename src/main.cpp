@@ -62,58 +62,63 @@ static std::optional<std::uint16_t> parse_port(const std::string& value);
 static std::optional<MasterEndpoint> parse_master_endpoint(
     const std::string& value);
 
-// Processes requests from a connected client.
-void handle_client(miniredis::Socket client,
-                   std::shared_ptr<miniredis::Store> store,
-                   std::shared_ptr<miniredis::ReplicationState> replication,
-                   const ServerConfig& config);
+// Processes requests from a connected client_socket.
+void handle_connection(
+    std::shared_ptr<miniredis::Socket> connection_socket,
+    std::shared_ptr<miniredis::Store> store,
+    std::shared_ptr<miniredis::ReplicationState> replication_state,
+    const ServerConfig& server_config,
+    std::shared_ptr<miniredis::ReplicationManager> replication_manager);
 
 // Initializes the TCP server and accepts incoming connections.
 int main(int argc, char** argv) {
-  const auto config = parse_arguments(argc, argv);
+  const auto server_config = parse_arguments(argc, argv);  // MASTER or REPLICA
 
-  if (!config.has_value()) {
+  if (!server_config.has_value()) {
     std::cerr << "Invalid server configuration\n";
     return EXIT_FAILURE;
   }
 
   // Create the listening socket.
-  miniredis::Socket server;
+  miniredis::Socket listen_socket;
 
-  if (!server.is_valid()) {
+  if (!listen_socket.is_valid()) {
     std::perror("socket");
     return EXIT_FAILURE;
   }
 
   // Configure address reuse.
-  if (!server.enable_reuse_address()) {
+  if (!listen_socket.enable_reuse_address()) {
     std::perror("setsockopt");
     return EXIT_FAILURE;
   }
 
   // Bind the socket to the configured port.
-  if (!server.bind(config->port)) {
+  if (!listen_socket.bind(server_config->listen_port)) {
     std::perror("bind");
     return EXIT_FAILURE;
   }
 
   // Start listening for incoming connections.
-  if (!server.listen(kBacklog)) {
+  if (!listen_socket.listen(kBacklog)) {
     std::perror("listen");
     return EXIT_FAILURE;
   }
 
   std::fprintf(stderr, "Listening on port %d\n",
-               static_cast<int>(config->port));
+               static_cast<int>(server_config->listen_port));
 
   // Create a shared database for all clients.
   auto store = std::make_shared<miniredis::Store>();
 
-  auto replication = std::make_shared<miniredis::ReplicationState>();
+  // Create ...
+  auto replication_state = std::make_shared<miniredis::ReplicationState>();
+
+  auto replication_manager = std::make_shared<miniredis::ReplicationManager>();
 
   // Initialize replication handshake.
-  if (config->role == ServerRole::REPLICA) {
-    if (!config->master.has_value()) {
+  if (server_config->role == ServerRole::REPLICA) {
+    if (!server_config->upstream_master.has_value()) {
       return EXIT_FAILURE;
     }
 
@@ -129,8 +134,9 @@ int main(int argc, char** argv) {
       return EXIT_FAILURE;
     }
 
-    if (!initiate_handshake(
-            *upstream, {config->port, ServerRole::MASTER, config->master})) {
+    if (!initiate_handshake(*upstream,
+                            {server_config->listen_port, ServerRole::MASTER,
+                             server_config->upstream_master})) {
       std::cerr << "Replication handshake failed\n";
       return EXIT_FAILURE;
     }
@@ -138,9 +144,9 @@ int main(int argc, char** argv) {
 
   // Continuously accept incoming client connections.
   while (true) {
-    miniredis::Socket client = server.accept();
+    miniredis::Socket connection_socket = listen_socket.accept();
 
-    if (!client.is_valid()) {
+    if (!connection_socket.is_valid()) {
       if (errno == EINTR) {
         continue;
       }
@@ -149,17 +155,21 @@ int main(int argc, char** argv) {
       return EXIT_FAILURE;
     }
 
-    // Transfer socket ownership to a worker thread.
-    std::thread worker(handle_client, std::move(client), store, replication,
-                       std::cref(*config));
+    // Start a local worker thread to handle the accepted connection.
+    // The remote peer may be a regular client or a replica.s
+    std::thread connection_worker(
+        handle_connection,
+        std::make_shared<miniredis::Socket>(std::move(connection_socket)),
+        store, replication_state, std::cref(*server_config),
+        replication_manager);
 
     // Allow the worker to execute independently.
-    worker.detach();
+    connection_worker.detach();
   }
 }
 
 static std::optional<ServerConfig> parse_arguments(int argc, char** argv) {
-  ServerConfig config;
+  ServerConfig server_config;
 
   for (int i = 1; i < argc; ++i) {
     std::string_view arg = argv[i];
@@ -178,23 +188,35 @@ static std::optional<ServerConfig> parse_arguments(int argc, char** argv) {
         return std::nullopt;
       }
 
-      config.port = *port;
+      server_config.listen_port = *port;
     } else if (arg == "--replicaof") {
       if (i + 1 >= argc) {
         return std::nullopt;
       }
 
-      config.master = parse_master_endpoint(argv[++i]);
+      server_config.upstream_master = parse_master_endpoint(argv[++i]);
 
-      if (!config.master.has_value()) {
+      if (!server_config.upstream_master.has_value()) {
         return std::nullopt;
       }
 
-      config.role = ServerRole::REPLICA;
+      server_config.role = ServerRole::REPLICA;
+    } else if (arg == "--dir") {
+      if (i + 1 >= argc) {
+        return std::nullopt;
+      }
+
+      server_config.dir = argv[++i];
+    } else if (arg == "--dbfilename") {
+      if (i + 1 >= argc) {
+        return std::nullopt;
+      }
+
+      server_config.dbfilename = argv[++i];
     }
   }
 
-  return config;
+  return server_config;
 }
 
 static std::optional<std::uint16_t> parse_port(const std::string& port_str) {
@@ -235,16 +257,21 @@ static std::optional<MasterEndpoint> parse_master_endpoint(
   return MasterEndpoint{host, *port};
 }
 
-void handle_client(miniredis::Socket client,
-                   std::shared_ptr<miniredis::Store> store,
-                   std::shared_ptr<miniredis::ReplicationState> replication,
-                   const ServerConfig& config) {
+void handle_connection(
+    std::shared_ptr<miniredis::Socket> connection_socket,
+    std::shared_ptr<miniredis::Store> store,
+    std::shared_ptr<miniredis::ReplicationState> replication_state,
+    const ServerConfig& server_config,
+    std::shared_ptr<miniredis::ReplicationManager> replication_manager) {
   char buffer[kBufferSize];
 
   miniredis::TransactionContext transaction;
 
+  bool is_registered_replica = false;
+
   while (true) {
-    const ssize_t bytes_received = client.receive(buffer, sizeof(buffer));
+    const ssize_t bytes_received =
+        connection_socket->receive(buffer, sizeof(buffer));
 
     if (bytes_received == 0) {
       break;
@@ -259,17 +286,41 @@ void handle_client(miniredis::Socket client,
       break;
     }
 
+    // Parse the incoming RESP request.
     const std::string request(buffer, bytes_received);
 
     const std::vector<std::string> args =
         miniredis::resp::parse_request(request);
 
-    const std::string response = miniredis::execute_command(
-        args, *store, transaction, config, *replication);
+    // Execute the command and obtain its result.
+    const miniredis::CommandResult result = miniredis::execute_command(
+        args, *store, transaction, server_config, *replication_state);
 
-    if (!client.send_all(response)) {
+    if (server_config.role == ServerRole::MASTER && result.should_propagate) {
+      replication_manager->propagate(miniredis::resp::encode_array(args));
+    }
+
+    // Send the response before performing connection actions.
+    if (!connection_socket->send_all(result.response)) {
       std::fprintf(stderr, "Failed to send response.\n");
       break;
     }
+
+    switch (result.action) {
+      case miniredis::ConnectionAction::NONE:
+        break;
+
+      case miniredis::ConnectionAction::REGISTER_REPLICA:
+        if (!is_registered_replica) {
+          replication_manager->register_replica(connection_socket);
+          is_registered_replica = true;
+        }
+        break;
+    }
+  }
+
+  // Release the manager's ownership when the replica disconnects.
+  if (is_registered_replica) {
+    replication_manager->unregister_replica(connection_socket);
   }
 }

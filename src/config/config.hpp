@@ -19,11 +19,15 @@ struct MasterEndpoint {
 };
 
 struct ServerConfig {
-  std::uint16_t port = kDefaultPort;
+  std::uint16_t listen_port = kDefaultPort;
 
   ServerRole role = ServerRole::MASTER;
 
-  std::optional<MasterEndpoint> master = std::nullopt;
+  std::optional<MasterEndpoint> upstream_master = std::nullopt;
+
+  std::string dir = ".";
+
+  std::string dbfilename = "dump.rdb";
 };
 
 #endif  // CONFIG_H
