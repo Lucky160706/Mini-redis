@@ -19,10 +19,10 @@ struct ReplicationState {
 //   - config represents a replica with a valid master endpoint.
 //
 // Ensures:
-//   - Sends PING and both REPLCONF commands in order.
-//   - Validates the master's response after each command.
-//   - Returns true if all handshake operations succeed.
-//   - Returns false if any operation fails.
+//   - Sends PING and validates PONG.
+//   - Sends both REPLCONF commands and validates their responses.
+//   - Sends PSYNC to request initial synchronization.
+//   - Returns false if any required operation fails.
 //   - Preserves the upstream connection on success.
 bool initiate_handshake(Socket& upstream, const ServerConfig& configs);
 
