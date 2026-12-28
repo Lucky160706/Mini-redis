@@ -10,6 +10,7 @@
 
 #include "../config/config.hpp"
 #include "../protocol/resp.hpp"
+#include "../replication/replication.hpp"
 #include "../storage/store.hpp"
 
 namespace miniredis {
@@ -44,7 +45,8 @@ struct TransactionContext {
 //   - Returns a RESP error for invalid or unknown commands.
 std::string execute_command(const std::vector<std::string>& args, Store& store,
                             TransactionContext& transaction,
-                            const ServerConfig& config);
+                            const ServerConfig& config,
+                            ReplicationState& replication);
 
 }  // namespace miniredis
 

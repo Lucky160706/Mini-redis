@@ -131,7 +131,8 @@ static std::string execute_multi(const std::vector<std::string>& args,
 //   - Clears transaction and watch state when the transaction ends.
 static std::string execute_exec(const std::vector<std::string>& args,
                                 Store& store, TransactionContext& transaction,
-                                const ServerConfig& config);
+                                const ServerConfig& config,
+                                ReplicationState& replication);
 
 // Aborts the current transaction without executing its queued commands.
 static std::string execute_discard(const std::vector<std::string>& args,
@@ -181,7 +182,8 @@ static std::string execute_unwatch(const std::vector<std::string>& args,
 //   - Reports the configured server role.
 //   - Does not modify server configuration or shared storage.
 static std::string execute_info(const std::vector<std::string>& args,
-                                const ServerConfig& config);
+                                const ServerConfig& config,
+                                const ReplicationState& replication);
 
 // ============================================================
 // Public Command Dispatcher
@@ -190,7 +192,8 @@ static std::string execute_info(const std::vector<std::string>& args,
 // Executes or queues a command using the server's configuration.
 std::string execute_command(const std::vector<std::string>& args, Store& store,
                             TransactionContext& transaction,
-                            const ServerConfig& config) {
+                            const ServerConfig& config,
+                            ReplicationState& replication) {
   if (args.empty()) {
     return "-ERR empty command\r\n";
   }
@@ -255,7 +258,7 @@ std::string execute_command(const std::vector<std::string>& args, Store& store,
       return execute_multi(args, transaction);
 
     case CommandType::EXEC:
-      return execute_exec(args, store, transaction, config);
+      return execute_exec(args, store, transaction, config, replication);
 
     case CommandType::DISCARD:
       return execute_discard(args, transaction);
@@ -267,7 +270,7 @@ std::string execute_command(const std::vector<std::string>& args, Store& store,
       return execute_unwatch(args, transaction);
 
     case CommandType::INFO:
-      return execute_info(args, config);
+      return execute_info(args, config, replication);
 
     case CommandType::UNKNOWN:
     default:
@@ -719,7 +722,8 @@ static std::string execute_multi(const std::vector<std::string>& args,
 
 static std::string execute_exec(const std::vector<std::string>& args,
                                 Store& store, TransactionContext& transaction,
-                                const ServerConfig& config) {
+                                const ServerConfig& config,
+                                ReplicationState& replication) {
   if (args.size() != 1) {
     return "-ERR wrong number of arguments for "
            "'EXEC' command\r\n";
@@ -748,7 +752,8 @@ static std::string execute_exec(const std::vector<std::string>& args,
 
   // Execute queued commands in their original order.
   for (const auto& command : transaction.queued_commands) {
-    response += execute_command(command, store, transaction, config);
+    response +=
+        execute_command(command, store, transaction, config, replication);
   }
 
   // Reset transaction and watch state after successful execution.
@@ -812,7 +817,8 @@ static std::string execute_unwatch(const std::vector<std::string>& args,
 }
 
 static std::string execute_info(const std::vector<std::string>& args,
-                                const ServerConfig& config) {
+                                const ServerConfig& config,
+                                const ReplicationState& replication) {
   if (args.size() != 2) {
     return "-ERR wrong number of arguments "
            "for "
@@ -828,8 +834,8 @@ static std::string execute_info(const std::vector<std::string>& args,
       info += "role:slave";
     }
   }
-  info += "master_replid:8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb";
-  info += "master_repl_offset:0";
+  info += "master_replid:" + replication.replication_id;
+  info += "master_repl_offset:" + std::to_string(replication.offset);
 
   return resp::encode_bulk_string(info);
 }

@@ -59,6 +59,21 @@ class Socket {
   // Receives byte from the connected client.
   ssize_t receive(char* buffer, std::size_t capacity) const;
 
+  // Connects the socket to a remote TCP endpoint.
+  //
+  // Parameters:
+  //   - host: The remote hostname or IPv4 address.
+  //   - port: The remote port in host byte order.
+  //
+  // Requires:
+  //   - The socket is valid and not already connected.
+  //
+  // Ensures:
+  //   - Returns true if the connection succeeds.
+  //   - Returns false if resolution or connection fails.
+  //   - Does not transfer ownership of the socket.
+  bool connect(const std::string& host, std::uint16_t port);
+
  private:
   int fd_;  // Owned socket descriptor, or -1 if invalid.
 };

@@ -20,6 +20,7 @@
 #include "config/config.hpp"
 #include "network/socket.hpp"
 #include "protocol/resp.hpp"
+#include "replication/replication.hpp"
 #include "storage/store.hpp"
 
 constexpr int kBacklog = 16;
@@ -64,6 +65,7 @@ static std::optional<MasterEndpoint> parse_master_endpoint(
 // Processes requests from a connected client.
 void handle_client(miniredis::Socket client,
                    std::shared_ptr<miniredis::Store> store,
+                   std::shared_ptr<miniredis::ReplicationState> replication,
                    const ServerConfig& config);
 
 // Initializes the TCP server and accepts incoming connections.
@@ -107,6 +109,32 @@ int main(int argc, char** argv) {
   // Create a shared database for all clients.
   auto store = std::make_shared<miniredis::Store>();
 
+  auto replication = std::make_shared<miniredis::ReplicationState>();
+
+  // Initialize replication handshake.
+  if (config->role == ServerRole::REPLICA) {
+    if (!config->master.has_value()) {
+      return EXIT_FAILURE;
+    }
+
+    // Own the outgoing connection to the master, no Socket object is created.
+    std::optional<miniredis::Socket> upstream;
+
+    // Construct the Socket in-place without copying or moving.
+    upstream.emplace();
+
+    // Check whether the underlying socket was created successfully.
+    if (!upstream->is_valid()) {
+      std::perror("upstream socket");
+      return EXIT_FAILURE;
+    }
+
+    if (!initiate_handshake(*upstream, *config->master)) {
+      std::cerr << "Replication handshake failed\n";
+      return EXIT_FAILURE;
+    }
+  }
+
   // Continuously accept incoming client connections.
   while (true) {
     miniredis::Socket client = server.accept();
@@ -121,7 +149,7 @@ int main(int argc, char** argv) {
     }
 
     // Transfer socket ownership to a worker thread.
-    std::thread worker(handle_client, std::move(client), store,
+    std::thread worker(handle_client, std::move(client), store, replication,
                        std::cref(*config));
 
     // Allow the worker to execute independently.
@@ -208,6 +236,7 @@ static std::optional<MasterEndpoint> parse_master_endpoint(
 
 void handle_client(miniredis::Socket client,
                    std::shared_ptr<miniredis::Store> store,
+                   std::shared_ptr<miniredis::ReplicationState> replication,
                    const ServerConfig& config) {
   char buffer[kBufferSize];
 
@@ -234,8 +263,8 @@ void handle_client(miniredis::Socket client,
     const std::vector<std::string> args =
         miniredis::resp::parse_request(request);
 
-    const std::string response =
-        miniredis::execute_command(args, *store, transaction, config);
+    const std::string response = miniredis::execute_command(
+        args, *store, transaction, config, *replication);
 
     if (!client.send_all(response)) {
       std::fprintf(stderr, "Failed to send response.\n");

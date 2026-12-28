@@ -1,9 +1,12 @@
 #include "socket.hpp"
 
 #include <arpa/inet.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
+
+#include <string>
 
 namespace miniredis {
 
@@ -66,4 +69,32 @@ bool Socket::send_all(const std::string& data) const {
 ssize_t Socket::receive(char* buffer, std::size_t capacity) const {
   return ::recv(fd_, buffer, capacity, 0);
 }
+
+bool Socket::connect(const std::string& host, std::uint16_t port) {
+  struct addrinfo hints{};
+
+  hints.ai_family = AF_INET;
+  hints.ai_socktype = SOCK_STREAM;
+
+  struct addrinfo* result = nullptr;
+
+  const std::string port_str = std::to_string(port);
+
+  // Resolve the remote hostname and port
+  int status = getaddrinfo(host.c_str(), port_str.c_str(), &hints, &result);
+
+  if (status != 0) {
+    return false;
+  }
+
+  // Establish the TCP connection.
+  const bool connected =
+      ::connect(fd(), result->ai_addr, result->ai_addrlen) == 0;
+
+  // Release the resolved address information.
+  ::freeaddrinfo(result);
+
+  return connected;
+}
+
 }  // namespace miniredis
