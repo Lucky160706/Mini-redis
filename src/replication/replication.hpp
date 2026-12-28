@@ -12,22 +12,19 @@ struct ReplicationState {
   std::uint64_t offset = 0;
 };
 
-// Initiates the replication handshake by connecting to the master
-// and sending a RESP-encoded PING command.
-//
-// Parameters:
-//   - upstream: The socket used to communicate with the master.
-//   - master: The configured master endpoint.
+// Connects to the master and performs the initial replication handshake.
 //
 // Requires:
-//   - upstream is valid and not already connected.
-//   - master contains a valid hostname and port.
+//   - upstream is valid and not connected.
+//   - config represents a replica with a valid master endpoint.
 //
 // Ensures:
-//   - Returns true if connection and PING transmission succeed.
-//   - Returns false if either operation fails.
+//   - Sends PING and both REPLCONF commands in order.
+//   - Validates the master's response after each command.
+//   - Returns true if all handshake operations succeed.
+//   - Returns false if any operation fails.
 //   - Preserves the upstream connection on success.
-bool initiate_handshake(Socket& upstream, const MasterEndpoint& master);
+bool initiate_handshake(Socket& upstream, const ServerConfig& configs);
 
 }  // namespace miniredis
 

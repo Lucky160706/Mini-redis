@@ -97,4 +97,24 @@ bool Socket::connect(const std::string& host, std::uint16_t port) {
   return connected;
 }
 
+std::optional<std::string> Socket::receive_line() {
+  std::string response;
+  char byte;
+
+  while (true) {
+    ssize_t bytes_received = ::recv(fd(), &byte, sizeof(char), 0);
+
+    if (bytes_received > 0) {
+      response.push_back(byte);
+
+      if (response.ends_with("\r\n")) {
+        return response;
+      }
+
+    } else {
+      return std::nullopt;
+    }
+  }
+}
+
 }  // namespace miniredis

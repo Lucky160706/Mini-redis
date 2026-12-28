@@ -129,7 +129,8 @@ int main(int argc, char** argv) {
       return EXIT_FAILURE;
     }
 
-    if (!initiate_handshake(*upstream, *config->master)) {
+    if (!initiate_handshake(
+            *upstream, {config->port, ServerRole::MASTER, config->master})) {
       std::cerr << "Replication handshake failed\n";
       return EXIT_FAILURE;
     }

@@ -2,9 +2,13 @@
 #define SOCKET_HPP
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 namespace miniredis {
+
+constexpr int kBacklog = 16;
+constexpr std::size_t kBufferSize = 1024;
 
 // Represents an IPv4 TCP socket with exclusive ownership of its
 // underlying file descriptor.
@@ -53,7 +57,15 @@ class Socket {
   // Accepts an incoming client connection.
   Socket accept() const;
 
-  // Sends data to the connected client.
+  // Sends the entire message through a connected TCP socket.
+  //
+  // Requires:
+  //   - The socket is valid and connected.
+  //
+  // Ensures:
+  //   - Returns true if all bytes are accepted by the socket.
+  //   - Returns false if transmission cannot be completed.
+  //   - Does not transfer socket ownership.
   bool send_all(const std::string& data) const;
 
   // Receives byte from the connected client.
@@ -73,6 +85,17 @@ class Socket {
   //   - Returns false if resolution or connection fails.
   //   - Does not transfer ownership of the socket.
   bool connect(const std::string& host, std::uint16_t port);
+
+  // Receives one CRLF-terminated line from a connected TCP socket.
+  //
+  // Requires:
+  //   - The socket is valid and connected.
+  //
+  // Ensures:
+  //   - Returns the complete line, including CRLF, on success.
+  //   - Returns std::nullopt if the connection closes or receiving fails.
+  //   - Does not consume bytes belonging to the next response.
+  std::optional<std::string> receive_line();
 
  private:
   int fd_;  // Owned socket descriptor, or -1 if invalid.
