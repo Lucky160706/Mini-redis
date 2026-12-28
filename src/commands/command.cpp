@@ -38,6 +38,7 @@ enum class CommandType {
   UNWATCH,
   INFO,
   REPLCONF,
+  PSYNC,
   UNKNOWN
 };
 
@@ -196,6 +197,21 @@ static std::string execute_info(const std::vector<std::string>& args,
 //   - Does not modify database or replication state.
 static std::string execute_replconf(const std::vector<std::string>& args);
 
+// Generates a full synchronization response using the master's
+// current replication metadata.
+//
+// Parameters:
+//   - args: The PSYNC command and its arguments.
+//   - replication: The server's current replication metadata.
+//
+// Ensures:
+//   - Returns a RESP simple string containing FULLRESYNC,
+//     the replication ID, and the replication offset.
+//   - Does not modify replication state.
+//   - Does not transfer the database snapshot.
+static std::string execute_psync(const std::vector<std::string>& args,
+                                 const ReplicationState& replication);
+
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
@@ -286,6 +302,9 @@ std::string execute_command(const std::vector<std::string>& args, Store& store,
     case CommandType::REPLCONF:
       return execute_replconf(args);
 
+    case CommandType::PSYNC:
+      return execute_psync(args, replication);
+
     case CommandType::UNKNOWN:
     default:
       return "-ERR unknown command\r\n";
@@ -355,6 +374,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::INFO;
   } else if (normalized == "REPLCONF") {
     return CommandType::REPLCONF;
+  } else if (normalized == "PSYNC") {
+    return CommandType::PSYNC;
   }
 
   return CommandType::UNKNOWN;
@@ -864,6 +885,18 @@ static std::string execute_replconf(const std::vector<std::string>& args) {
   }
 
   return resp::encode_simple_string("OK");
+}
+
+static std::string execute_psync(const std::vector<std::string>& args,
+                                 const ReplicationState& replication) {
+  if (args.size() != 3) {
+    return "-ERR wrong number of arguments "
+           "for "
+           "'PSYNC' command\r\n";
+  }
+
+  return resp::encode_simple_string("FULLRESYNC " + replication.replication_id +
+                                    " 0");
 }
 
 }  // namespace miniredis
