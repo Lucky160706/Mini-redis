@@ -895,8 +895,12 @@ static std::string execute_psync(const std::vector<std::string>& args,
            "'PSYNC' command\r\n";
   }
 
-  return resp::encode_simple_string("FULLRESYNC " + replication.replication_id +
-                                    " 0");
+  std::string response = resp::encode_simple_string(
+      "FULLRESYNC " + replication.replication_id + " 0");
+
+  response += resp::encode_rdb_transfer(rdb::empty_snapshot());
+
+  return response;
 }
 
 }  // namespace miniredis

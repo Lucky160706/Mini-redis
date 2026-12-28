@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../config/config.hpp"
+#include "../persistence/rdb.hpp"
 #include "../protocol/resp.hpp"
 #include "../replication/replication.hpp"
 #include "../storage/store.hpp"

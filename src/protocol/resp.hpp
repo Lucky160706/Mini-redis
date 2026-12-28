@@ -67,6 +67,17 @@ std::string encode_stream_entries(const std::vector<StreamEntry>& entries);
 //   - Does not modify the input streams.
 std::string encode_stream_read(const std::vector<StreamReadResult>& streams);
 
+// Encodes an RDB snapshot for replication transfer.
+//
+// Parameters:
+//   - contents: The binary contents of an RDB snapshot.
+//
+// Ensures:
+//   - Returns a length-prefixed binary payload.
+//   - Preserves every byte of the supplied contents.
+//   - Does not append a trailing CRLF.
+std::string encode_rdb_transfer(std::string_view binary_contents);
+
 }  // namespace miniredis::resp
 
 #endif  // RESP_HPP

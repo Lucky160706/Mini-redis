@@ -89,4 +89,12 @@ std::string encode_stream_read(const std::vector<StreamReadResult>& streams) {
   return encoded_str;
 }
 
+std::string encode_rdb_transfer(std::string_view binary_contents) {
+  std::string response = "$" + std::to_string(binary_contents.size()) + "\r\n";
+
+  response += binary_contents;
+
+  return response;
+}
+
 }  // namespace miniredis::resp
