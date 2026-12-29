@@ -38,6 +38,8 @@ struct CommandResult {
   ConnectionAction action = ConnectionAction::NONE;
 
   bool should_propagate = false;
+
+  bool should_reply_to_master = false;
 };
 
 // Executes a command and generates a RESP-encoded response.

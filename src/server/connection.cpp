@@ -116,25 +116,30 @@ void handle_replication(Socket upstream_socket, std::shared_ptr<Store> store,
       const std::string_view input =
           std::string_view(receive_buffer).substr(consumed);
 
-      const auto result = resp::parse_next_request(input);
+      const auto parsed_result = resp::parse_next_request(input);
 
       // Preserve incomplete commands for the next receive().
-      if (result.status == resp::ParseStatus::INCOMPLETE) {
+      if (parsed_result.status == resp::ParseStatus::INCOMPLETE) {
         break;
       }
 
       // Terminate the replication connection on malformed input.
-      if (result.status == resp::ParseStatus::INVALID) {
+      if (parsed_result.status == resp::ParseStatus::INVALID) {
         std::cerr << "Invalid replication command\n";
         return;
       }
 
       // Execute the propagated command without sending a response.
-      execute_command(result.args, *store, transaction, server_config,
-                      *replication_state);
+      CommandResult command_result =
+          execute_command(parsed_result.args, *store, transaction,
+                          server_config, *replication_state);
+
+      if (command_result.should_reply_to_master) {
+        upstream_socket.send_all(command_result.response);
+      }
 
       // Advance to the next unprocessed command.
-      consumed += result.bytes_consumed;
+      consumed += parsed_result.bytes_consumed;
     }
 
     // Removed all processed bytes

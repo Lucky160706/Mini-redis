@@ -180,7 +180,7 @@ static std::string execute_info(const std::vector<std::string>& args,
                                 const ServerConfig& config,
                                 const ReplicationState& replication);
 
-// Acknowledges a replication configuration request from a replica.
+// Processes replication configuration commands and generates acknowledgements.
 //
 // Parameters:
 //   - args: The command and its arguments.
@@ -188,7 +188,8 @@ static std::string execute_info(const std::vector<std::string>& args,
 // Ensures:
 //   - Returns a RESP simple string acknowledging the command.
 //   - Does not modify database or replication state.
-static std::string execute_replconf(const std::vector<std::string>& args);
+static CommandResult execute_replconf(const std::vector<std::string>& args,
+                                      const ReplicationState& replication);
 
 // Generates a full synchronization response using the master's
 // current replication metadata.
@@ -320,7 +321,7 @@ CommandResult execute_command(const std::vector<std::string>& args,
       return {execute_info(args, config, replication)};
 
     case CommandType::REPLCONF:
-      return {execute_replconf(args)};
+      return execute_replconf(args, replication);
 
     case CommandType::PSYNC:
       if (config.role != ServerRole::MASTER) {
@@ -914,14 +915,25 @@ static std::string execute_info(const std::vector<std::string>& args,
   return resp::encode_bulk_string(info);
 }
 
-static std::string execute_replconf(const std::vector<std::string>& args) {
+static CommandResult execute_replconf(const std::vector<std::string>& args,
+                                      const ReplicationState& replication) {
   if (args.size() != 3) {
-    return "-ERR wrong number of arguments "
-           "for "
-           "'REPLCONF' command\r\n";
+    return {
+        "-ERR wrong number of arguments "
+        "for "
+        "'REPLCONF' command\r\n"};
   }
 
-  return resp::encode_simple_string("OK");
+  const std::string& subcommand = normalize(args[1]);
+
+  if (subcommand == "GETACK") {
+    return {resp::encode_array(
+                {"REPLCONF", "ACK", std::to_string(replication.offset)}),
+            ConnectionAction::NONE, false, true};
+  }
+
+  // Acknowledges other replication configuration commands.
+  return {"+OK\r\n"};
 }
 
 static CommandResult execute_psync(const std::vector<std::string>& args,
@@ -949,7 +961,7 @@ static std::string execute_config(const std::vector<std::string>& args,
            "'CONFIG' command\r\n";
   }
 
-  const std::string& subcommand = args[1];
+  const std::string& subcommand = normalize(args[1]);
 
   const std::string& parameter = args[2];
 
