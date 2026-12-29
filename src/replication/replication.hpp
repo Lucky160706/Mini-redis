@@ -60,9 +60,18 @@ class ReplicationManager {
   //   - Removes the failed connection if transmission fails.
   void propagate(const std::string& request);
 
+  // Returns the current number of registered replicas.
+  //
+  // Ensures:
+  //   - Returns the number of registered replica connections.
+  //   - Provides thread-safe access to the replica count.
+  //   - Does not modify the registered replica collection.
+  std::size_t replica_count() const;
+
  private:
   std::vector<std::shared_ptr<Socket>> replica_sockets_;
-  std::mutex mutex_;
+
+  mutable std::mutex mutex_;
 };
 
 // Connects to the master and performs the initial replication handshake.

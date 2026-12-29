@@ -64,6 +64,12 @@ void ReplicationManager::propagate(const std::string& request) {
   }
 }
 
+std::size_t ReplicationManager::replica_count() const {
+  std::lock_guard lk(mutex_);
+
+  return replica_sockets_.size();
+}
+
 bool initiate_handshake(Socket& upstream, const ServerConfig& server_config) {
   if (!server_config.upstream_master.has_value() ||
       !upstream.connect(server_config.upstream_master->host,

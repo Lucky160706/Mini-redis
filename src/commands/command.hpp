@@ -62,10 +62,11 @@ struct CommandResult {
 //   - GET: Returns the stored value as a RESP Bulk String,
 //     or a RESP Null Bulk String if the key does not exist.
 //   - Returns a RESP error for invalid or unknown commands.
-CommandResult execute_command(const std::vector<std::string>& args,
-                              Store& store, TransactionContext& transaction,
-                              const ServerConfig& config,
-                              ReplicationState& replication);
+CommandResult execute_command(
+    const std::vector<std::string>& args, Store& store,
+    TransactionContext& transaction, const ServerConfig& config,
+    ReplicationState& replication,
+    ReplicationManager* replication_manager = nullptr);
 
 // Returns whether the command belongs to the supported write commands.
 bool is_write_command(std::string_view command);

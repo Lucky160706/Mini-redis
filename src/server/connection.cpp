@@ -46,8 +46,9 @@ void handle_connection(
     const std::vector<std::string> args = resp::parse_request(request);
 
     // Execute the command and obtain its result.
-    const CommandResult result = execute_command(
-        args, *store, transaction, server_config, *replication_state);
+    const CommandResult result =
+        execute_command(args, *store, transaction, server_config,
+                        *replication_state, replication_manager.get());
 
     if (server_config.role == ServerRole::MASTER && result.should_propagate) {
       replication_manager->propagate(resp::encode_array(args));

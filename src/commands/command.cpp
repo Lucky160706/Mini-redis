@@ -128,7 +128,8 @@ static std::string execute_multi(const std::vector<std::string>& args,
 static std::string execute_exec(const std::vector<std::string>& args,
                                 Store& store, TransactionContext& transaction,
                                 const ServerConfig& config,
-                                ReplicationState& replication);
+                                ReplicationState& replication,
+                                ReplicationManager* replication_manager);
 
 // Aborts the current transaction without executing its queued commands.
 static std::string execute_discard(const std::vector<std::string>& args,
@@ -230,7 +231,8 @@ static std::string execute_config(const std::vector<std::string>& args,
 //   - Returns immediately with zero when no replicas are connected
 //     and zero replicas are required.
 //   - Does not modify the database or replication state.
-static std::string execute_wait(const std::vector<std::string>& args);
+static std::string execute_wait(const std::vector<std::string>& args,
+                                const ReplicationManager& replication_manager);
 
 // ============================================================
 // Public Command Dispatcher
@@ -240,7 +242,8 @@ static std::string execute_wait(const std::vector<std::string>& args);
 CommandResult execute_command(const std::vector<std::string>& args,
                               Store& store, TransactionContext& transaction,
                               const ServerConfig& config,
-                              ReplicationState& replication) {
+                              ReplicationState& replication,
+                              ReplicationManager* replication_manager) {
   if (args.empty()) {
     return {"-ERR empty command\r\n"};
   }
@@ -320,7 +323,8 @@ CommandResult execute_command(const std::vector<std::string>& args,
       return {execute_multi(args, transaction)};
 
     case CommandType::EXEC:
-      return {execute_exec(args, store, transaction, config, replication)};
+      return {execute_exec(args, store, transaction, config, replication,
+                           replication_manager)};
 
     case CommandType::DISCARD:
       return {execute_discard(args, transaction)};
@@ -348,7 +352,7 @@ CommandResult execute_command(const std::vector<std::string>& args,
       return {execute_config(args, config)};
 
     case CommandType::WAIT:
-      return {execute_wait(args)};
+      return {execute_wait(args, *replication_manager)};
 
     case CommandType::UNKNOWN:
     default:
@@ -816,7 +820,8 @@ static std::string execute_multi(const std::vector<std::string>& args,
 static std::string execute_exec(const std::vector<std::string>& args,
                                 Store& store, TransactionContext& transaction,
                                 const ServerConfig& config,
-                                ReplicationState& replication) {
+                                ReplicationState& replication,
+                                ReplicationManager* replication_manager) {
   if (args.size() != 1) {
     return "-ERR wrong number of arguments for "
            "'EXEC' command\r\n";
@@ -845,9 +850,9 @@ static std::string execute_exec(const std::vector<std::string>& args,
 
   // Execute queued commands in their original order.
   for (const auto& command : transaction.queued_commands) {
-    response +=
-        execute_command(command, store, transaction, config, replication)
-            .response;
+    response += execute_command(command, store, transaction, config,
+                                replication, replication_manager)
+                    .response;
   }
 
   // Reset transaction and watch state after successful execution.
@@ -1001,14 +1006,15 @@ static std::string execute_config(const std::vector<std::string>& args,
   return resp::encode_array({});
 }
 
-static std::string execute_wait(const std::vector<std::string>& args) {
+static std::string execute_wait(const std::vector<std::string>& args,
+                                const ReplicationManager& replication_manager) {
   if (args.size() != 3) {
     return "-ERR wrong number of arguments "
            "for "
            "'WAIT' command\r\n";
   }
 
-  return resp::encode_integer(0);
+  return resp::encode_integer(replication_manager.replica_count());
 }
 
 }  // namespace miniredis
