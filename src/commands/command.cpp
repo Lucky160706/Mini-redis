@@ -910,7 +910,8 @@ static std::string execute_info(const std::vector<std::string>& args,
     }
   }
   info += "master_replid:" + replication.replication_id;
-  info += "master_repl_offset:" + std::to_string(replication.offset);
+  info += "master_repl_offset:" +
+          std::to_string(replication.offset.load(std::memory_order_relaxed));
 
   return resp::encode_bulk_string(info);
 }
@@ -927,8 +928,9 @@ static CommandResult execute_replconf(const std::vector<std::string>& args,
   const std::string& subcommand = normalize(args[1]);
 
   if (subcommand == "GETACK") {
-    return {resp::encode_array(
-                {"REPLCONF", "ACK", std::to_string(replication.offset)}),
+    return {resp::encode_array({"REPLCONF", "ACK",
+                                std::to_string(replication.offset.load(
+                                    std::memory_order_relaxed))}),
             ConnectionAction::NONE, false, true};
   }
 

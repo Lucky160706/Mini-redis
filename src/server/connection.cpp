@@ -130,13 +130,15 @@ void handle_replication(Socket upstream_socket, std::shared_ptr<Store> store,
       }
 
       // Execute the propagated command without sending a response.
-      CommandResult command_result =
+      const CommandResult command_result =
           execute_command(parsed_result.args, *store, transaction,
                           server_config, *replication_state);
 
       if (command_result.should_reply_to_master) {
         upstream_socket.send_all(command_result.response);
       }
+
+      replication_state->offset.fetch_add(parsed_result.bytes_consumed);
 
       // Advance to the next unprocessed command.
       consumed += parsed_result.bytes_consumed;

@@ -1,6 +1,7 @@
 #ifndef REPLICATION_H
 #define REPLICATION_H
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -16,7 +17,7 @@ namespace miniredis {
 // Maintains the server's replication metadata.
 struct ReplicationState {
   std::string replication_id = "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb";
-  std::uint64_t offset = 0;
+  std::atomic<std::uint64_t> offset{0};
 };
 
 // Manages downstream replica connections and command propagation.
