@@ -182,14 +182,17 @@ static std::string execute_info(const std::vector<std::string>& args,
                                 const ServerConfig& config,
                                 const ReplicationState& replication);
 
-// Processes replication configuration commands and generates acknowledgements.
+// Processes replication configuration commands or generates acknowledgements.
 //
 // Parameters:
-//   - args: The command and its arguments.
+//   - args: The REPLCONF command, subcommand, and argument.
+//   - replication: The server's current replication state.
 //
 // Ensures:
-//   - Returns a RESP simple string acknowledging the command.
-//   - Does not modify database or replication state.
+//   - Generates an ACK response for GETACK requests.
+//   - Returns an acknowledgement action for incoming ACK commands.
+//   - Preserves existing replication handshake behavior.
+//   - Does not directly modify replica connection state.
 static CommandResult execute_replconf(const std::vector<std::string>& args,
                                       const ReplicationState& replication);
 
@@ -220,19 +223,22 @@ static CommandResult execute_psync(const std::vector<std::string>& args,
 static std::string execute_config(const std::vector<std::string>& args,
                                   const ServerConfig& config);
 
-// Executes the WAIT command to check replica acknowledgements.
+// Executes the WAIT command and returns the number of replicas
+// that have acknowledged the target replication offset.
 //
 // Parameters:
-//   - args: The WAIT command, required replica count, and timeout
-//           in milliseconds.
+//   - args: The WAIT command, required replica count, and timeout.
+//   - replication_manager: The manager responsible for replica
+//     connections and acknowledgement tracking.
+//   - replication: The master's current replication state.
 //
 // Ensures:
-//   - Returns the number of acknowledged replicas as a RESP integer.
-//   - Returns immediately with zero when no replicas are connected
-//     and zero replicas are required.
-//   - Does not modify the database or replication state.
+//   - Parses the requested replica count and timeout.
+//   - Delegates acknowledgement waiting to ReplicationManager.
+//   - Returns the actual acknowledgement count as a RESP integer.
 static std::string execute_wait(const std::vector<std::string>& args,
-                                const ReplicationManager& replication_manager);
+                                ReplicationManager& replication_manager,
+                                ReplicationState& replication);
 
 // ============================================================
 // Public Command Dispatcher
@@ -352,7 +358,7 @@ CommandResult execute_command(const std::vector<std::string>& args,
       return {execute_config(args, config)};
 
     case CommandType::WAIT:
-      return {execute_wait(args, *replication_manager)};
+      return {execute_wait(args, *replication_manager, replication)};
 
     case CommandType::UNKNOWN:
     default:
@@ -956,6 +962,10 @@ static CommandResult execute_replconf(const std::vector<std::string>& args,
                                 std::to_string(replication.offset.load(
                                     std::memory_order_relaxed))}),
             ConnectionAction::NONE, false, true};
+  } else if (subcommand == "ACK") {
+    return CommandResult{.response = "",
+                         .action = ConnectionAction::ACKNOWLEDGE_REPLICA,
+                         .ack_offset = std::stoull(args[2])};
   }
 
   // Acknowledges other replication configuration commands.
@@ -1007,14 +1017,22 @@ static std::string execute_config(const std::vector<std::string>& args,
 }
 
 static std::string execute_wait(const std::vector<std::string>& args,
-                                const ReplicationManager& replication_manager) {
+                                ReplicationManager& replication_manager,
+                                ReplicationState& replication) {
   if (args.size() != 3) {
     return "-ERR wrong number of arguments "
            "for "
            "'WAIT' command\r\n";
   }
 
-  return resp::encode_integer(replication_manager.replica_count());
+  std::size_t required_replicas = static_cast<std::size_t>(std::stoi(args[1]));
+
+  std::chrono::milliseconds timeout{stoi(args[2])};
+
+  std::size_t acknowledged = replication_manager.wait_for_acknowledgements(
+      required_replicas, timeout, replication);
+
+  return resp::encode_integer(acknowledged);
 }
 
 }  // namespace miniredis

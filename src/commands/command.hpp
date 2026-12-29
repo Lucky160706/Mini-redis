@@ -29,7 +29,7 @@ struct TransactionContext {
 };
 
 // Represents an action required after sending a command response.
-enum class ConnectionAction { NONE, REGISTER_REPLICA };
+enum class ConnectionAction { NONE, REGISTER_REPLICA, ACKNOWLEDGE_REPLICA };
 
 // Represents a command response and its required connection action.
 struct CommandResult {
@@ -40,6 +40,8 @@ struct CommandResult {
   bool should_propagate = false;
 
   bool should_reply_to_master = false;
+
+  std::uint64_t ack_offset = 0;
 };
 
 // Executes a command and generates a RESP-encoded response.

@@ -51,7 +51,8 @@ void handle_connection(
                         *replication_state, replication_manager.get());
 
     if (server_config.role == ServerRole::MASTER && result.should_propagate) {
-      replication_manager->propagate(resp::encode_array(args));
+      replication_manager->propagate(resp::encode_array(args),
+                                     *replication_state);
     }
 
     // Send the response before performing connection actions.
@@ -68,6 +69,13 @@ void handle_connection(
         if (!is_registered_replica) {
           replication_manager->register_replica(connection_socket);
           is_registered_replica = true;
+        }
+        break;
+
+      case ConnectionAction::ACKNOWLEDGE_REPLICA:
+        if (is_registered_replica) {
+          replication_manager->acknowledge(connection_socket,
+                                           result.ack_offset);
         }
         break;
     }

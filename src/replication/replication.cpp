@@ -25,7 +25,8 @@ static bool receive_fullresync(Socket& upstream);
 void ReplicationManager::register_replica(std::shared_ptr<Socket> replica) {
   std::lock_guard lk(mutex_);
 
-  replica_sockets_.push_back(std::move(replica));
+  replicas_.emplace_back(std::make_shared<ReplicaConnection>(
+      ReplicaConnection{std::move(replica), 0}));
 }
 
 void ReplicationManager::unregister_replica(
@@ -33,31 +34,42 @@ void ReplicationManager::unregister_replica(
   std::lock_guard lk(mutex_);
 
   const auto it =
-      std::find(replica_sockets_.begin(), replica_sockets_.end(), replica);
+      std::find_if(replicas_.begin(), replicas_.end(),
+                   [&replica](const std::shared_ptr<ReplicaConnection>& u) {
+                     return u && u->socket == replica;
+                   });
 
-  if (it == replica_sockets_.end()) {
+  if (it == replicas_.end()) {
     return;
   }
 
   // Swap the target replica with the last element.
-  std::swap(*it, replica_sockets_.back());
+  std::swap(*it, replicas_.back());
 
   // Remove the target and release the manager's ownership.
-  replica_sockets_.pop_back();
+  replicas_.pop_back();
 }
 
-void ReplicationManager::propagate(const std::string& request) {
+void ReplicationManager::propagate(const std::string& request,
+                                   ReplicationState& replication,
+                                   bool is_write) {
   std::lock_guard lk(mutex_);
 
-  for (std::size_t i = 0; i < replica_sockets_.size();) {
-    auto& replica = replica_sockets_[i];
+  replication.offset += request.size();
 
-    if (replica && replica->send_all(request)) {
+  if (is_write) {
+    last_write_offset_ = replication.offset.load(std::memory_order_relaxed);
+  }
+
+  for (std::size_t i = 0; i < replicas_.size();) {
+    auto& replica = replicas_[i];
+
+    if (replica && replica->socket && replica->socket->send_all(request)) {
       ++i;
     } else {
       // Remove the invalid or failed replica using swap-and-pop.
-      std::swap(replica, replica_sockets_.back());
-      replica_sockets_.pop_back();
+      std::swap(replica, replicas_.back());
+      replicas_.pop_back();
 
       // Recheck the replica moved into the current position.
     }
@@ -67,7 +79,90 @@ void ReplicationManager::propagate(const std::string& request) {
 std::size_t ReplicationManager::replica_count() const {
   std::lock_guard lk(mutex_);
 
-  return replica_sockets_.size();
+  return replicas_.size();
+}
+
+void ReplicationManager::acknowledge(const std::shared_ptr<Socket>& replica,
+                                     std::uint64_t offset) {
+  std::lock_guard lk(mutex_);
+
+  const auto it =
+      std::find_if(replicas_.begin(), replicas_.end(),
+                   [&replica](const std::shared_ptr<ReplicaConnection>& u) {
+                     return u && u->socket == replica;
+                   });
+  if (it == replicas_.end()) {
+    return;
+  }
+
+  // Only notify waiting threads when acknowledgement progress increases.
+  if (offset > (*it)->ack_offset) {
+    (*it)->ack_offset = offset;
+    cv_.notify_all();
+  }
+}
+
+std::size_t ReplicationManager::count_acknowledged(
+    std::uint64_t target_offset) const {
+  std::lock_guard lk(mutex_);
+
+  return count_acknowledged_locked(target_offset);
+}
+
+void ReplicationManager::request_acknowledgements(
+    ReplicationState& replication) {
+  const std::string request = resp::encode_array({"REPLCONF", "GETACK", "*"});
+
+  propagate(request, replication, false);
+}
+
+std::size_t ReplicationManager::wait_for_acknowledgements(
+    std::size_t required_replicas, std::chrono::milliseconds timeout,
+    ReplicationState& replication) {
+  std::unique_lock lk(mutex_);
+
+  const std::uint64_t target_offset = last_write_offset_;
+
+  std::size_t acknowledged = count_acknowledged_locked(target_offset);
+
+  if (acknowledged >= required_replicas) {
+    return acknowledged;
+  }
+
+  // Request replica acknowledgements before waiting.
+  const bool has_replicas = !replicas_.empty();
+
+  // Release the mutex to avoid recursive locking.
+  lk.unlock();
+
+  if (has_replicas) {
+    request_acknowledgements(replication);
+  }
+
+  lk.lock();
+
+  // Recounts acknowledgements whenever the predicate is evaluated.
+  const auto predicate = [&] {
+    acknowledged = count_acknowledged_locked(target_offset);
+    return acknowledged >= required_replicas;
+  };
+
+  if (timeout == std::chrono::milliseconds::zero()) {
+    cv_.wait(lk, predicate);
+  } else {
+    cv_.wait_for(lk, timeout, predicate);
+  }
+
+  return acknowledged;
+}
+
+std::size_t ReplicationManager::count_acknowledged_locked(
+    std::uint64_t target_offset) const {
+  return count_if(
+      replicas_.begin(), replicas_.end(),
+      [&target_offset](const std::shared_ptr<ReplicaConnection>& u) {
+        return u && u->ack_offset >= target_offset;
+      });
 }
 
 bool initiate_handshake(Socket& upstream, const ServerConfig& server_config) {
