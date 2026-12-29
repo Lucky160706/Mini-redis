@@ -33,6 +33,7 @@ enum class CommandType {
   PSYNC,
   CONFIG,
   WAIT,
+  KEYS,
   UNKNOWN
 };
 
@@ -240,6 +241,19 @@ static std::string execute_wait(const std::vector<std::string>& args,
                                 ReplicationManager& replication_manager,
                                 ReplicationState& replication);
 
+// Executes the KEYS command.
+//
+// Parameters:
+//   - args: The command name and requested key pattern.
+//   - store: The storage engine.
+//
+// Ensures:
+//   - Supports the "*" pattern.
+//   - Returns matching non-expired keys as a RESP array.
+//   - Returns a RESP error for invalid arguments.
+static std::string execute_keys(const std::vector<std::string>& args,
+                                Store& store);
+
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
@@ -360,6 +374,9 @@ CommandResult execute_command(const std::vector<std::string>& args,
     case CommandType::WAIT:
       return {execute_wait(args, *replication_manager, replication)};
 
+    case CommandType::KEYS:
+      return {execute_keys(args, store)};
+
     case CommandType::UNKNOWN:
     default:
       return {"-ERR unknown command\r\n"};
@@ -442,6 +459,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::CONFIG;
   } else if (normalized == "WAIT") {
     return CommandType::WAIT;
+  } else if (normalized == "KEYS") {
+    return CommandType::KEYS;
   }
 
   return CommandType::UNKNOWN;
@@ -1033,6 +1052,19 @@ static std::string execute_wait(const std::vector<std::string>& args,
       required_replicas, timeout, replication);
 
   return resp::encode_integer(acknowledged);
+}
+
+static std::string execute_keys(const std::vector<std::string>& args,
+                                Store& store) {
+  if (args.size() != 2) {
+    return "-ERR wrong number of arguments "
+           "for "
+           "'KEYS' command\r\n";
+  }
+
+  std::vector<std::string> keys = store.keys();
+
+  return resp::encode_array(keys);
 }
 
 }  // namespace miniredis

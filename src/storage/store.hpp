@@ -402,6 +402,16 @@ class Store {
   //   - Performs the version lookup in a thread-safe manner.
   std::uint64_t get_key_version(const std::string& key);
 
+  // Retrieves all non-expired keys in the store.
+  //
+  // Ensures:
+  //   - Returns all existing, non-expired keys.
+  //   - Includes keys of every supported value type.
+  //   - Returns an empty vector if no live keys exist.
+  //   - Does not guarantee any particular key order.
+  //   - Provides thread-safe access to the storage.
+  std::vector<std::string> keys();
+
  private:
   // Retrieves stream entries with IDs strictly greater than the given ID.
   //

@@ -19,13 +19,29 @@
 #include "commands/command.hpp"
 #include "config/config.hpp"
 #include "network/socket.hpp"
+#include "persistence/rdb.hpp"
 #include "protocol/resp.hpp"
 #include "replication/replication.hpp"
 #include "server/connection.hpp"
 #include "server/server.hpp"
 #include "storage/store.hpp"
 
-// Initializes the  server and
+using namespace miniredis;
+
+// Loads and restores the configured RDB file.
+//
+// Parameters:
+//   - config: The server's current configuration.
+//   - store: The destination storage engine.
+//
+// Ensures:
+//   - Loads the configured RDB file if it exists.
+//   - Restores all non-expired database entries.
+//   - Leaves the store unchanged if the file does not exist.
+//
+// Throws:
+//   - std::runtime_error for unreadable or invalid RDB contents.
+static void load_rdb(const ServerConfig& config, Store& store);
 
 // Initializes the TCP server resources, accepts incoming connections
 // and runs the connection accept loop.
@@ -40,47 +56,70 @@
 //   EXIT_FAILURE if server initialization or the accept loop fails.
 int main(int argc, char** argv) {
   // 1. Parse and validate server configuration.
-  const auto server_config =
-      miniredis::parse_arguments(argc, argv);  // MASTER or REPLICA
+  const auto server_config = parse_arguments(argc, argv);  // MASTER or REPLICA
 
   if (!server_config.has_value()) {
     std::cerr << "Invalid server configuration\n";
     return EXIT_FAILURE;
   }
 
-  // 2. Initialize the TCP listening socket.
-  miniredis::Socket listen_socket;
+    // 2. Initialize shared server state.
+  auto store = std::make_shared<Store>();
 
-  if (!miniredis::initialize_listener(listen_socket,
-                                      server_config->listen_port)) {
+  auto replication_state = std::make_shared<ReplicationState>();
+
+  auto replication_manager = std::make_shared<ReplicationManager>();
+
+  // 3. Restore persisted database contents.
+  try {
+    load_rdb(*server_config, *store);
+  } catch (const std::exception& e) {
+    std::cerr << "Failed to load RDB: " << e.what() << '\n';
     return EXIT_FAILURE;
   }
 
-  // 3. Initialize shared server state.
-  auto store = std::make_shared<miniredis::Store>();
+  // 4. Initialize the TCP listening socket.
+  Socket listen_socket;
 
-  auto replication_state = std::make_shared<miniredis::ReplicationState>();
+  if (!initialize_listener(listen_socket, server_config->listen_port)) {
+    return EXIT_FAILURE;
+  }
 
-  auto replication_manager = std::make_shared<miniredis::ReplicationManager>();
-
-  // 4. Initialize the upstream replication connection.
+  // 5. Initialize the upstream replication connection.
   // The socket remains empty when running as a master.
   // The socket is constructed when running as a replica.
-  std::optional<miniredis::Socket> upstream_socket;
+  std::optional<Socket> upstream_socket;
 
-  if (!miniredis::initialize_replication(*server_config, upstream_socket)) {
+  if (!initialize_replication(*server_config, upstream_socket)) {
     return EXIT_FAILURE;
   }
 
-  // 5. Launch the replication worker when running as a replica.
+  // 6. Launch the replication worker when running as a replica.
   if (upstream_socket.has_value()) {
-    miniredis::start_replication_worker(std::move(*upstream_socket), store,
-                                        replication_state, *server_config);
+    start_replication_worker(std::move(*upstream_socket), store,
+                             replication_state, *server_config);
 
     upstream_socket.reset();
   }
 
-  // 6. Run the server's connection accept loop.
-  return miniredis::run_accept_loop(listen_socket, *server_config, store,
-                                    replication_state, replication_manager);
+  // 7. Run the server's connection accept loop.
+  return run_accept_loop(listen_socket, *server_config, store,
+                         replication_state, replication_manager);
+}
+
+static void load_rdb(const ServerConfig& config, Store& store) {
+  const std::filesystem::path rdb_path =
+      std::filesystem::path(config.dir) / config.dbfilename;
+
+  auto contents = rdb::read_file(rdb_path);
+
+  if (!contents.has_value()) {
+    return;
+  }
+
+  rdb::RdbParser parser(std::move(*contents));
+
+  const rdb::RdbSnapshot snapshot = parser.parse();
+
+  rdb::restore_snapshot(snapshot, store);
 }

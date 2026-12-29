@@ -695,6 +695,24 @@ std::uint64_t Store::get_key_version(const std::string& key) {
   return it->second;
 }
 
+std::vector<std::string> Store::keys() {
+  std::lock_guard lk(mutex_);
+
+  auto now = Clock::now();
+
+  std::vector<std::string> keys;
+
+  keys.reserve(data_.size());
+
+  for (const auto& [key, entry] : data_) {
+    if (!entry.expires_at || *entry.expires_at > now) {
+      keys.push_back(key);
+    }
+  }
+
+  return keys;
+}
+
 static std::optional<StreamId> parse_stream_id(std::string_view id) {
   std::size_t dash_pos = id.find('-');
 
