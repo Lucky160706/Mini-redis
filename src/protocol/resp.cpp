@@ -32,6 +32,92 @@ std::vector<std::string> parse_request(const std::string& request) {
   return args;
 }
 
+ParseResult parse_next_request(std::string_view request) {
+  std::vector<std::string> args;
+  std::size_t pos = 0;
+
+  // Validate the array prefix.
+  if (request.empty()) {
+    return {ParseStatus::INCOMPLETE, {}, 0};
+  }
+
+  std::size_t line_end = request.find("\r\n", pos);
+
+  if (line_end == std::string_view::npos) {
+    return {ParseStatus::INCOMPLETE, {}, 0};
+  }
+
+  // Parse the number of array elements
+  std::size_t num_elements = 0;
+
+  auto [ptr, ec] = std::from_chars(request.data() + pos + 1,
+                                   request.data() + line_end, num_elements);
+
+  if (ec != std::errc{} || ptr != request.data() + line_end ||
+      num_elements == 0) {
+    return {ParseStatus::INVALID, {}, 0};
+  }
+
+  // Move to the first bulk string header.
+  pos = line_end + 2;
+
+  // Parse each bulk string
+  for (std::size_t i = 0; i < num_elements; ++i) {
+    if (pos >= request.size()) {
+      return {ParseStatus::INCOMPLETE, {}, 0};
+    }
+
+    if (request[pos] != '$') {
+      return {ParseStatus::INVALID, {}, 0};
+    }
+
+    // Locate the end of the bulk string header.
+    line_end = request.find("\r\n", pos);
+
+    if (line_end == std::string_view::npos) {
+      return {ParseStatus::INCOMPLETE, {}, 0};
+    }
+
+    // Parse the bulk string length.
+    std::size_t length = 0;
+
+    auto [length_ptr, length_ec] = std::from_chars(
+        request.data() + pos + 1, request.data() + line_end, length);
+
+    if (length_ec != std::errc{} || length_ptr != request.data() + line_end) {
+      return {ParseStatus::INVALID, {}, 0};
+    }
+
+    // Move to the beginning of the payload.
+    pos = line_end + 2;
+
+    // Check whether the complete payload is available.
+    if (length > request.size() - pos) {
+      return {ParseStatus::INCOMPLETE, {}, 0};
+    }
+
+    const std::size_t payload_end = pos + length;
+
+    // Check whether the trailing CRLF is available.
+    if (request.size() - payload_end < 2) {
+      return {ParseStatus::INCOMPLETE, {}, 0};
+    }
+
+    // Validate the trailing CRLF.
+    if (request.substr(payload_end, 2) != "\r\n") {
+      return {ParseStatus::INVALID, {}, 0};
+    }
+
+    // Append the complete payload.
+    args.emplace_back(request.substr(pos, length));
+
+    // Move to the next bulk string or command.
+    pos = payload_end + 2;
+  }
+
+  return {ParseStatus::COMPLETE, std::move(args), pos};
+}
+
 std::string encode_bulk_string(const std::string& value) {
   return "$" + std::to_string(value.size()) + "\r\n" + value + "\r\n";
 }

@@ -8,6 +8,7 @@
 
 #include "../config/config.hpp"
 #include "../network/socket.hpp"
+#include "../persistence/rdb.hpp"
 #include "../protocol/resp.hpp"
 
 namespace miniredis {

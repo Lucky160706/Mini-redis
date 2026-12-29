@@ -10,6 +10,15 @@
 
 namespace miniredis::resp {
 
+enum class ParseStatus { COMPLETE, INCOMPLETE, INVALID };
+
+struct ParseResult {
+  ParseStatus status = ParseStatus::INCOMPLETE;  // Parsing outcome
+  std::vector<std::string> args;                 // Parsed command arguments
+  std::size_t bytes_consumed = 0;                // # of bytes belonging
+                                                 // to complete command.
+};
+
 // Parses a complete RESP request into command arguments.
 //
 // Requires:
@@ -19,6 +28,10 @@ namespace miniredis::resp {
 //   - Returns the decoded arguments in their original order.
 //   - Preserves the original payload bytes.
 std::vector<std::string> parse_request(const std::string& request);
+
+// Parses one RESP command from the beginning of the input.
+// Returns the parsing status, arguments, and consumed byte count.
+ParseResult parse_next_request(std::string_view request);
 
 // Encodes a string as a RESP bulk string.
 //
