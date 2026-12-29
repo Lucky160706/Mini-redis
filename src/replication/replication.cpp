@@ -104,63 +104,87 @@ static bool send_handshake_command(Socket& upstream,
 }
 
 static bool receive_fullresync(Socket& upstream) {
+  // Store the FULLRESYNC response
   std::string response;
+
+  // Stores the RDB length header.
   std::string rdb_header;
 
-  // Receive FULLRESYNC and RDB header.
+  // Receive FULLRESYNC and RDB header + Read two CRLF-terminated lines
   for (auto* line : {&response, &rdb_header}) {
+    // Temporary storage for one received bytes
     char byte;
 
+    // Read until the end of current line
     while (!line->ends_with("\r\n")) {
       if (upstream.receive(&byte, 1) <= 0) {
         return false;
       }
 
+      // Append the received byte to the current line.
       line->push_back(byte);
     }
 
+    // Remove the trailing CRLF characters
     line->resize(line->size() - 2);
   }
 
   // Validate FULLRESYNC metadata.
+
+  // Create a stream for parsing the response.
   std::istringstream stream(response);
+
+  // Store individual response fields.
   std::string status;
   std::string replication_id;
   std::uint64_t offset = 0;
 
+  // Extract and validate the FULLRESYNC fields.
   if (!(stream >> status >> replication_id >> offset) ||
       status != "+FULLRESYNC") {
     return false;
   }
 
   // Parse RDB payload length.
+
+  // Ensure the RDB header starts with '$'.
   if (rdb_header.empty() || rdb_header.front() != '$') {
     return false;
   }
 
+  // Number of RDB bytes remaining to be consumed.
   std::size_t remaining = 0;
 
+  // Convert the RDB length into an integer.
   const auto [ptr, ec] = std::from_chars(
       rdb_header.data() + 1, rdb_header.data() + rdb_header.size(), remaining);
 
+  // Ensure the entire length was parsed successfully.
   if (ec != std::errc{} || ptr != rdb_header.data() + rdb_header.size()) {
     return false;
   }
 
   // Consume exactly the RDB payload.
+
+  // Temporary buffer for receiving binary RDB data.
   char buffer[1024];
 
+  // Continue until all RDB bytes have been consumed.
   while (remaining > 0) {
+    // Read no more than the remaining RDB bytes.
     const auto n =
         upstream.receive(buffer, std::min(remaining, sizeof(buffer)));
 
+    // Detect connection closure or receive failure.
     if (n <= 0) {
       return false;
     }
 
+    // Update the number of unread RDB bytes.
     remaining -= static_cast<std::size_t>(n);
   }
 
+  // FULLRESYNC and RDB payload have been consumed successfully.
   return true;
 }
 
