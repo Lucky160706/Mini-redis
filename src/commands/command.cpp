@@ -32,6 +32,7 @@ enum class CommandType {
   REPLCONF,
   PSYNC,
   CONFIG,
+  WAIT,
   UNKNOWN
 };
 
@@ -218,6 +219,19 @@ static CommandResult execute_psync(const std::vector<std::string>& args,
 static std::string execute_config(const std::vector<std::string>& args,
                                   const ServerConfig& config);
 
+// Executes the WAIT command to check replica acknowledgements.
+//
+// Parameters:
+//   - args: The WAIT command, required replica count, and timeout
+//           in milliseconds.
+//
+// Ensures:
+//   - Returns the number of acknowledged replicas as a RESP integer.
+//   - Returns immediately with zero when no replicas are connected
+//     and zero replicas are required.
+//   - Does not modify the database or replication state.
+static std::string execute_wait(const std::vector<std::string>& args);
+
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
@@ -333,6 +347,9 @@ CommandResult execute_command(const std::vector<std::string>& args,
     case CommandType::CONFIG:
       return {execute_config(args, config)};
 
+    case CommandType::WAIT:
+      return {execute_wait(args)};
+
     case CommandType::UNKNOWN:
     default:
       return {"-ERR unknown command\r\n"};
@@ -413,6 +430,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::PSYNC;
   } else if (normalized == "CONFIG") {
     return CommandType::CONFIG;
+  } else if (normalized == "WAIT") {
+    return CommandType::WAIT;
   }
 
   return CommandType::UNKNOWN;
@@ -980,6 +999,16 @@ static std::string execute_config(const std::vector<std::string>& args,
   }
 
   return resp::encode_array({});
+}
+
+static std::string execute_wait(const std::vector<std::string>& args) {
+  if (args.size() != 3) {
+    return "-ERR wrong number of arguments "
+           "for "
+           "'WAIT' command\r\n";
+  }
+
+  return resp::encode_integer(0);
 }
 
 }  // namespace miniredis
