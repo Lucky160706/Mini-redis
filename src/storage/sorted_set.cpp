@@ -67,4 +67,14 @@ std::vector<std::string> SortedSet::zrange(std::int64_t start,
 
 std::size_t SortedSet::size() const { return ordered_.size(); }
 
+std::optional<double> SortedSet::score(const std::string& member) const {
+  auto it = scores_.find(member);
+
+  if (it == scores_.end()) {
+    return std::nullopt;
+  }
+
+  return it->second;
+}
+
 }  // namespace miniredis

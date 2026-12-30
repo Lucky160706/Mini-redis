@@ -762,7 +762,7 @@ ZRankResult Store::zrank(const std::string& key, const std::string& member) {
   const auto it = data_.find(key);
 
   if (it == data_.end()) {
-    return std::monostate{};
+    return std::nullopt;
   }
 
   const auto* sorted_set = std::get_if<SortedSet>(&it->second.value);
@@ -774,7 +774,7 @@ ZRankResult Store::zrank(const std::string& key, const std::string& member) {
   const auto rank = sorted_set->zrank(member);
 
   if (!rank.has_value()) {
-    return std::monostate{};
+    return std::nullopt;
   }
 
   return *rank;
@@ -815,6 +815,24 @@ ZCardResult Store::zcard(const std::string& key) {
   }
 
   return sorted_set->size();
+}
+
+ZScoreResult Store::zscore(const std::string& key, const std::string& member) {
+  std::lock_guard lk(mutex_);
+
+  const auto it = data_.find(key);
+
+  if (it == data_.end()) {
+    return std::nullopt;
+  }
+
+  const auto* sorted_set = std::get_if<SortedSet>(&it->second.value);
+
+  if (!sorted_set) {
+    return ZScoreError::WRONG_TYPE;
+  }
+
+  return sorted_set->score(member);
 }
 
 static std::optional<StreamId> parse_stream_id(std::string_view id) {

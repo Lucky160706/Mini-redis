@@ -52,6 +52,18 @@ class SortedSet {
   //   - Runs in constant time.
   std::size_t size() const;
 
+  // Returns the score of a member in the sorted set.
+  //
+  // Parameters:
+  //   - member: Name of the member.
+  //
+  // Ensures:
+  //   - Returns the current score if the member exists.
+  //   - Returns std::nullopt if the member does not exist.
+  //   - Does not modify the sorted set.
+  //   - Runs in constant time on average.
+  std::optional<double> score(const std::string& member) const;
+
  private:
   std::unordered_map<std::string, double> scores_;
   std::set<std::pair<double, std::string>> ordered_;

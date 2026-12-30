@@ -39,13 +39,17 @@ enum class ZRangeError { WRONG_TYPE };
 
 enum class ZCardError { WRONG_TYPE };
 
+enum class ZScoreError { WRONG_TYPE };
+
 using ZAddResult = std::variant<bool, ZAddError>;
 
-using ZRankResult = std::variant<std::size_t, std::monostate, ZRankError>;
+using ZRankResult = std::variant<std::optional<std::size_t>, ZRankError>;
 
 using ZRangeResult = std::variant<std::vector<std::string>, ZRangeError>;
 
 using ZCardResult = std::variant<std::size_t, ZCardError>;
+
+using ZScoreResult = std::variant<std::optional<double>, ZScoreError>;
 
 // Represents the incremented value or an increment error.
 using IncrResult = std::variant<std::int64_t, IncrError>;
@@ -487,6 +491,19 @@ class Store {
   //   - Returns WRONG_TYPE if the key holds another data type.
   //   - Does not modify storage.
   ZCardResult zcard(const std::string& key);
+
+  // Returns a member's score, an empty result, or a type error.
+  //
+  // Parameters:
+  //   - key: Name of the sorted set.
+  //   - member: Name of the member.
+  //
+  // Ensures:
+  //   - Returns the current score if both key and member exist.
+  //   - Returns std::monostate if either is missing.
+  //   - Returns WRONG_TYPE if the key holds another data type.
+  //   - Does not modify storage.
+  ZScoreResult zscore(const std::string& key, const std::string& member);
 
  private:
   // Retrieves stream entries with IDs strictly greater than the given ID.

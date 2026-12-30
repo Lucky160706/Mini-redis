@@ -41,6 +41,7 @@ enum class CommandType {
   ZRANK,
   ZRANGE,
   ZCARD,
+  ZSCORE,
   UNKNOWN
 };
 
@@ -367,6 +368,19 @@ static std::string execute_zrange(const std::vector<std::string>& args,
 static std::string execute_zcard(const std::vector<std::string>& args,
                                  Store& store);
 
+// Executes ZSCORE and returns a RESP bulk string or an error.
+//
+// Parameters:
+//   - args: Command name, sorted set key and member.
+//   - store: The shared storage engine.
+//
+// Ensures:
+//   - Returns the member's score as a RESP bulk string.
+//   - Returns a null bulk string if the key or member is missing.
+//   - Returns an error for invalid arguments or incompatible types.
+static std::string execute_zscore(const std::vector<std::string>& args,
+                                  Store& store);
+
 // Determines whether a command is allowed in subscribed mode.
 //
 // Parameters:
@@ -543,6 +557,9 @@ CommandResult execute_command(
     case CommandType::ZCARD:
       return {execute_zcard(args, store)};
 
+    case CommandType::ZSCORE:
+      return {execute_zscore(args, store)};
+
     case CommandType::UNKNOWN:
     default:
       return {"-ERR unknown command\r\n"};
@@ -641,6 +658,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::ZRANGE;
   } else if (normalized == "ZCARD") {
     return CommandType::ZCARD;
+  } else if (normalized == "ZSCORE") {
+    return CommandType::ZSCORE;
   }
 
   return CommandType::UNKNOWN;
@@ -1352,10 +1371,12 @@ static std::string execute_zrank(const std::vector<std::string>& args,
 
   const auto result = store.zrank(key, member);
 
-  if (const auto* rank = std::get_if<std::size_t>(&result)) {
-    return resp::encode_integer(*rank);
-  } else if (std::holds_alternative<std::monostate>(result)) {
-    return "$-1\r\n";
+  if (const auto* rank = std::get_if<std::optional<std::size_t>>(&result)) {
+    if (!rank->has_value()) {
+      return "$-1\r\n";
+    }
+
+    return resp::encode_integer(rank->value());
   } else if (const auto* error = std::get_if<ZRankError>(&result)) {
     switch (*error) {
       case ZRankError::WRONG_TYPE:
@@ -1426,6 +1447,45 @@ static std::string execute_zcard(const std::vector<std::string>& args,
   }
 
   return "-ERR unknown ZCARD result\r\n";
+}
+
+// Executes ZSCORE and returns a RESP bulk string or an error.
+static std::string execute_zscore(const std::vector<std::string>& args,
+                                  Store& store) {
+  if (args.size() != 3) {
+    return "-ERR wrong number of arguments for 'ZSCORE' command\r\n";
+  }
+
+  const std::string& key = args[1];
+  const std::string& member = args[2];
+
+  const auto result = store.zscore(key, member);
+
+  if (const auto* score = std::get_if<std::optional<double>>(&result)) {
+    if (!score->has_value()) {
+      return "$-1\r\n";
+    }
+
+    char buffer[64];
+
+    const auto [ptr, ec] =
+        std::to_chars(buffer, buffer + sizeof(buffer), **score);
+
+    if (ec != std::errc{}) {
+      return "-ERR failed to format score\r\n";
+    }
+
+    return resp::encode_bulk_string(std::string(buffer, ptr));
+
+  } else if (const auto* error = std::get_if<ZScoreError>(&result)) {
+    switch (*error) {
+      case ZScoreError::WRONG_TYPE:
+        return "-WRONGTYPE Operation against a key holding the wrong kind of "
+               "value\r\n";
+    }
+  }
+
+  return "-ERR unknown ZSCORE result\r\n";
 }
 
 static bool is_allowed_in_subscribed_mode(const std::string& command) {
