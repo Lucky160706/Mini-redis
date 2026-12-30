@@ -6,6 +6,7 @@
 #include <thread>
 
 #include "../config/config.hpp"
+#include "../pubsub/pubsub.hpp"
 #include "../replication/replication.hpp"
 #include "../storage/store.hpp"
 
@@ -26,7 +27,8 @@ int run_accept_loop(
     Socket& listen_socket, const ServerConfig& server_config,
     const std::shared_ptr<Store>& store,
     const std::shared_ptr<ReplicationState>& replication_state,
-    const std::shared_ptr<ReplicationManager>& replication_manager);
+    const std::shared_ptr<ReplicationManager>& replication_manager,
+    const std::shared_ptr<PubSubManager>& pubsub_manager);
 
 // Launches a detached worker to process upstream replication commands.
 //

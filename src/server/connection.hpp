@@ -7,6 +7,7 @@
 #include "../config/config.hpp"
 #include "../network/socket.hpp"
 #include "../protocol/resp.hpp"
+#include "../pubsub/pubsub.hpp"
 #include "../replication/replication.hpp"
 #include "../storage/store.hpp"
 
@@ -24,11 +25,13 @@ namespace miniredis {
 // Receives commands, executes them, sends responses, and manages
 // downstream replica registration when required.
 void handle_connection(
-    std::shared_ptr<miniredis::Socket> connection_socket,
-    std::shared_ptr<miniredis::Store> store,
-    std::shared_ptr<miniredis::ReplicationState> replication_state,
+    const std::shared_ptr<miniredis::Socket>& connection_socket,
+    const std::shared_ptr<miniredis::Store>& store,
+    const std::shared_ptr<miniredis::ReplicationState>& replication_state,
     const miniredis::ServerConfig& server_config,
-    std::shared_ptr<miniredis::ReplicationManager> replication_manager);
+    const std::shared_ptr<miniredis::ReplicationManager>& replication_manager,
+    const std::shared_ptr<PubSubManager>& pubsub_manager,
+    const ClientId client_id);
 
 // Receives and applies commands from the upstream master.
 //

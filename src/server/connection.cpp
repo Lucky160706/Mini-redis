@@ -14,14 +14,17 @@
 namespace miniredis {
 
 void handle_connection(
-    std::shared_ptr<Socket> connection_socket, std::shared_ptr<Store> store,
-    std::shared_ptr<ReplicationState> replication_state,
+    const std::shared_ptr<Socket>& connection_socket,
+    const std::shared_ptr<Store>& store,
+    const std::shared_ptr<ReplicationState>& replication_state,
     const ServerConfig& server_config,
-    std::shared_ptr<ReplicationManager> replication_manager) {
+    const std::shared_ptr<ReplicationManager>& replication_manager,
+    const std::shared_ptr<PubSubManager>& pubsub_manager,
+    const ClientId client_id) {
   char buffer[kBufferSize];
 
   TransactionContext transaction;
-  SubscriptionContext subscription;
+  SubscriptionContext subscription{.client_id = client_id, .channels = {}};
 
   bool is_registered_replica = false;
 
@@ -50,7 +53,7 @@ void handle_connection(
     // Execute the command and obtain its result.
     const CommandResult result = execute_command(
         args, *store, transaction, server_config, *replication_state,
-        replication_manager.get(), &subscription);
+        replication_manager.get(), &subscription, pubsub_manager.get());
 
     if (server_config.role == ServerRole::MASTER && result.should_propagate) {
       replication_manager->propagate(resp::encode_array(args),

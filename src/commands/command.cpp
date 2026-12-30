@@ -35,6 +35,7 @@ enum class CommandType {
   WAIT,
   KEYS,
   SUBSCRIBE,
+  PUBLISH,
   UNKNOWN
 };
 
@@ -274,7 +275,22 @@ static std::string execute_keys(const std::vector<std::string>& args,
 //   - Registers the requested channel without duplicates.
 //   - Returns a RESP subscription acknowledgement.
 static std::string execute_subscribe(const std::vector<std::string>& args,
-                                     SubscriptionContext& subscription);
+                                     SubscriptionContext& subscription,
+                                     PubSubManager& pubsub_manager);
+
+// Returns the number of clients subscribed to the specified channel.
+//
+// Parameters:
+//   - args: The PUBLISH command, channel name, and message.
+//   - pubsub_manager: Shared server-wide subscription registry.
+//
+// Ensures:
+//   - Returns the subscriber count as a RESP integer.
+//   - Returns zero if the channel has no subscribers.
+//   - Does not modify the subscription registry.
+//   - Does not deliver messages to subscribers.
+static std::string execute_publish(const std::vector<std::string>& args,
+                                   const PubSubManager& pubsub_manager);
 
 // Determines whether a command is allowed in subscribed mode.
 //
@@ -299,7 +315,8 @@ CommandResult execute_command(const std::vector<std::string>& args,
                               const ServerConfig& config,
                               ReplicationState& replication,
                               ReplicationManager* replication_manager,
-                              SubscriptionContext* subscription) {
+                              SubscriptionContext* subscription,
+                              PubSubManager* pubsub_manager) {
   if (args.empty()) {
     return {"-ERR empty command\r\n"};
   }
@@ -419,7 +436,18 @@ CommandResult execute_command(const std::vector<std::string>& args,
       return {execute_keys(args, store)};
 
     case CommandType::SUBSCRIBE:
-      return {execute_subscribe(args, *subscription)};
+      if (!subscription || !pubsub_manager) {
+        return {"-ERR Pub/Sub unavailable\r\n"};
+      }
+
+      return {execute_subscribe(args, *subscription, *pubsub_manager)};
+
+    case CommandType::PUBLISH:
+      if (!pubsub_manager) {
+        return {"-ERR Pub/Sub unavailable\r\n"};
+      }
+
+      return {execute_publish(args, *pubsub_manager)};
 
     case CommandType::UNKNOWN:
     default:
@@ -507,6 +535,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::KEYS;
   } else if (normalized == "SUBSCRIBE") {
     return CommandType::SUBSCRIBE;
+  } else if (normalized == "PUBLISH") {
+    return CommandType::PUBLISH;
   }
 
   return CommandType::UNKNOWN;
@@ -1125,7 +1155,8 @@ static std::string execute_keys(const std::vector<std::string>& args,
 }
 
 static std::string execute_subscribe(const std::vector<std::string>& args,
-                                     SubscriptionContext& subscription) {
+                                     SubscriptionContext& subscription,
+                                     PubSubManager& pubsub_manager) {
   if (args.size() != 2) {
     return "-ERR wrong number of arguments "
            "for "
@@ -1136,7 +1167,22 @@ static std::string execute_subscribe(const std::vector<std::string>& args,
 
   subscription.channels.insert(channel);
 
+  pubsub_manager.subscribe(subscription.client_id, channel);
+
   return resp::encode_subscribe_response(channel, subscription.channels.size());
+}
+
+static std::string execute_publish(const std::vector<std::string>& args,
+                                   const PubSubManager& pubsub_manager) {
+  if (args.size() != 3) {
+    return "-ERR wrong number of arguments "
+           "for "
+           "'PUBLISH' command\r\n";
+  }
+
+  const std::string& channel = args[1];
+
+  return resp::encode_integer(pubsub_manager.subscriber_count(channel));
 }
 
 static bool is_allowed_in_subscribed_mode(const std::string& command) {

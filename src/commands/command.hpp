@@ -45,32 +45,29 @@ struct CommandResult {
   std::uint64_t ack_offset = 0;
 };
 
-// Executes a command and generates a RESP-encoded response.
+// Executes a parsed command using the current connection state.
 //
 // Parameters:
-//   - args: The command name followed by its arguments.
-//   - store: The shared key-value storage.
-//
-// Requires:
-//   - Nothing.
-//
-// Modifies:
-//   - May inser or update key-value pairs
+//   - args: Parsed command arguments.
+//   - store: Shared database storage.
+//   - transaction: Connection-local transaction state.
+//   - config: Current server configuration.
+//   - replication: Server replication state.
+//   - replication_manager: Optional shared replication registry.
+//   - subscription: Optional connection-local subscription state.
+//   - pubsub_manager: Optional shared subscription registry.
 //
 // Ensures:
-//   - PING: Returns a RESP Simple String containing "PONG".
-//   - ECHO: Returns the provided message as a RESP Bulk String.
-//   - SET: Inserts or overwrites the key-value pair and returns
-//     a RESP Simple String containing "OK".
-//   - GET: Returns the stored value as a RESP Bulk String,
-//     or a RESP Null Bulk String if the key does not exist.
-//   - Returns a RESP error for invalid or unknown commands.
+//   - Dispatches the command to the appropriate handler.
+//   - Returns the command execution result.
+//   - Does not take ownership of the optional managers.
 CommandResult execute_command(const std::vector<std::string>& args,
                               Store& store, TransactionContext& transaction,
                               const ServerConfig& config,
                               ReplicationState& replication,
                               ReplicationManager* replication_manager = nullptr,
-                              SubscriptionContext* subscription = nullptr);
+                              SubscriptionContext* subscription = nullptr,
+                              PubSubManager* pubsub_manager = nullptr);
 
 // Returns whether the command belongs to the supported write commands.
 bool is_write_command(std::string_view command);

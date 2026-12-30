@@ -21,6 +21,7 @@
 #include "network/socket.hpp"
 #include "persistence/rdb.hpp"
 #include "protocol/resp.hpp"
+#include "pubsub/pubsub.hpp"
 #include "replication/replication.hpp"
 #include "server/connection.hpp"
 #include "server/server.hpp"
@@ -63,12 +64,14 @@ int main(int argc, char** argv) {
     return EXIT_FAILURE;
   }
 
-    // 2. Initialize shared server state.
+  // 2. Initialize shared server state.
   auto store = std::make_shared<Store>();
 
   auto replication_state = std::make_shared<ReplicationState>();
 
   auto replication_manager = std::make_shared<ReplicationManager>();
+
+  auto pubsub_manager = std::make_shared<PubSubManager>();
 
   // 3. Restore persisted database contents.
   try {
@@ -104,7 +107,8 @@ int main(int argc, char** argv) {
 
   // 7. Run the server's connection accept loop.
   return run_accept_loop(listen_socket, *server_config, store,
-                         replication_state, replication_manager);
+                         replication_state, replication_manager,
+                         pubsub_manager);
 }
 
 static void load_rdb(const ServerConfig& config, Store& store) {

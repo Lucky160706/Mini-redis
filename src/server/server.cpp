@@ -74,7 +74,10 @@ int run_accept_loop(
     Socket& listen_socket, const ServerConfig& server_config,
     const std::shared_ptr<Store>& store,
     const std::shared_ptr<ReplicationState>& replication_state,
-    const std::shared_ptr<ReplicationManager>& replication_manager) {
+    const std::shared_ptr<ReplicationManager>& replication_manager,
+    const std::shared_ptr<PubSubManager>& pubsub_manager) {
+  ClientId next_client_id = 1;
+
   // Continuously accept incoming client connections.
   while (true) {
     Socket connection_socket = listen_socket.accept();
@@ -88,12 +91,17 @@ int run_accept_loop(
       return EXIT_FAILURE;
     }
 
+    // Assigns a unique ID to each accepted connection, regardless of
+    // subscription status.
+    const ClientId client_id = next_client_id++;
+
     // Start a local worker thread to handle the accepted connection.
-    // The remote peer may be a regular client or a replica.s
+    // The remote peer may be a regular client or a replicas.
     std::thread connection_worker(
         handle_connection,
         std::make_shared<Socket>(std::move(connection_socket)), store,
-        replication_state, server_config, replication_manager);
+        replication_state, server_config, replication_manager, pubsub_manager,
+        client_id);
 
     // Allow the worker to execute independently.
     connection_worker.detach();
