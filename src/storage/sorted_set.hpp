@@ -64,6 +64,17 @@ class SortedSet {
   //   - Runs in constant time on average.
   std::optional<double> score(const std::string& member) const;
 
+  // Removes a member from the sorted set.
+  //
+  // Parameters:
+  //   - member: The member to remove.
+  //
+  // Ensures:
+  //   - Returns true if the member was removed.
+  //   - Returns false if the member does not exist.
+  //   - Both internal containers remain consistent.
+  bool remove(const std::string& member);
+
  private:
   std::unordered_map<std::string, double> scores_;
   std::set<std::pair<double, std::string>> ordered_;

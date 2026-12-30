@@ -77,4 +77,18 @@ std::optional<double> SortedSet::score(const std::string& member) const {
   return it->second;
 }
 
+bool SortedSet::remove(const std::string& member) {
+  auto it = scores_.find(member);
+
+  if (it == scores_.end()) {
+    return false;
+  }
+
+  ordered_.erase({it->second, it->first});
+
+  scores_.erase(it);
+
+  return true;
+}
+
 }  // namespace miniredis

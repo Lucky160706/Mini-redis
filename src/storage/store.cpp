@@ -835,6 +835,24 @@ ZScoreResult Store::zscore(const std::string& key, const std::string& member) {
   return sorted_set->score(member);
 }
 
+ZRemResult Store::zrem(const std::string& key, const std::string& member) {
+  std::lock_guard lk(mutex_);
+
+  const auto it = data_.find(key);
+
+  if (it == data_.end()) {
+    return false;
+  }
+
+  auto* sorted_set = std::get_if<SortedSet>(&it->second.value);
+
+  if (!sorted_set) {
+    return ZRemError::WRONG_TYPE;
+  }
+
+  return sorted_set->remove(member);
+}
+
 static std::optional<StreamId> parse_stream_id(std::string_view id) {
   std::size_t dash_pos = id.find('-');
 

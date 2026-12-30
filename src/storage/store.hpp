@@ -41,6 +41,8 @@ enum class ZCardError { WRONG_TYPE };
 
 enum class ZScoreError { WRONG_TYPE };
 
+enum class ZRemError { WRONG_TYPE };
+
 using ZAddResult = std::variant<bool, ZAddError>;
 
 using ZRankResult = std::variant<std::optional<std::size_t>, ZRankError>;
@@ -50,6 +52,8 @@ using ZRangeResult = std::variant<std::vector<std::string>, ZRangeError>;
 using ZCardResult = std::variant<std::size_t, ZCardError>;
 
 using ZScoreResult = std::variant<std::optional<double>, ZScoreError>;
+
+using ZRemResult = std::variant<bool, ZRemError>;
 
 // Represents the incremented value or an increment error.
 using IncrResult = std::variant<std::int64_t, IncrError>;
@@ -504,6 +508,20 @@ class Store {
   //   - Returns WRONG_TYPE if the key holds another data type.
   //   - Does not modify storage.
   ZScoreResult zscore(const std::string& key, const std::string& member);
+
+  // Removes a member from a stored sorted set.
+  //
+  // Parameters:
+  //   - key: The sorted set key.
+  //   - member: The member to remove.
+  //
+  // Ensures:
+  //   - Returns true if the member is removed.
+  //   - Returns false if the key or member does not exist.
+  //   - Returns WRONG_TYPE if the key is not a sorted set.
+  //   - Deletes the key if its last member is removed.
+  //   - Updates the key version upon successful removal.
+  ZRemResult zrem(const std::string& key, const std::string& member);
 
  private:
   // Retrieves stream entries with IDs strictly greater than the given ID.

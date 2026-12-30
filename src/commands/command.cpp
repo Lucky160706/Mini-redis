@@ -42,6 +42,7 @@ enum class CommandType {
   ZRANGE,
   ZCARD,
   ZSCORE,
+  ZREM,
   UNKNOWN
 };
 
@@ -381,6 +382,20 @@ static std::string execute_zcard(const std::vector<std::string>& args,
 static std::string execute_zscore(const std::vector<std::string>& args,
                                   Store& store);
 
+// Executes the ZREM command to remove a member from a sorted set.
+//
+// Parameters:
+//   - args: Command name, sorted set key, and member to remove.
+//   - store: The shared storage engine.
+//
+// Ensures:
+//   - Returns a RESP integer of 1 if the member is removed.
+//   - Returns a RESP integer of 0 if the key or member does not exist.
+//   - Returns a WRONGTYPE error if the key is not a sorted set.
+//   - Returns an error if the argument count is invalid.
+static std::string execute_zrem(const std::vector<std::string>& args,
+                                Store& store);
+
 // Determines whether a command is allowed in subscribed mode.
 //
 // Parameters:
@@ -560,6 +575,9 @@ CommandResult execute_command(
     case CommandType::ZSCORE:
       return {execute_zscore(args, store)};
 
+    case CommandType::ZREM:
+      return {execute_zrem(args, store)};
+
     case CommandType::UNKNOWN:
     default:
       return {"-ERR unknown command\r\n"};
@@ -660,6 +678,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::ZCARD;
   } else if (normalized == "ZSCORE") {
     return CommandType::ZSCORE;
+  } else if (normalized == "ZREM") {
+    return CommandType::ZREM;
   }
 
   return CommandType::UNKNOWN;
@@ -1486,6 +1506,31 @@ static std::string execute_zscore(const std::vector<std::string>& args,
   }
 
   return "-ERR unknown ZSCORE result\r\n";
+}
+
+static std::string execute_zrem(const std::vector<std::string>& args,
+                                Store& store) {
+  if (args.size() != 3) {
+    return "-ERR wrong number of arguments for 'ZREM' command\r\n";
+  }
+
+  const std::string& key = args[1];
+  const std::string& member = args[2];
+
+  const auto result = store.zrem(key, member);
+
+  if (const auto* removed = std::get_if<bool>(&result)) {
+    return resp::encode_integer(*removed);
+
+  } else if (const auto* error = std::get_if<ZRemError>(&result)) {
+    switch (*error) {
+      case ZRemError::WRONG_TYPE:
+        return "-WRONGTYPE Operation against a key holding the wrong kind of "
+               "value\r\n";
+    }
+  }
+
+  return "-ERR unknown ZREM result\r\n";
 }
 
 static bool is_allowed_in_subscribed_mode(const std::string& command) {
