@@ -34,9 +34,13 @@ enum class ZAddError { WRONG_TYPE, INVALID_SCORE };
 
 enum class ZRankError { WRONG_TYPE };
 
-using ZRankResult = std::variant<std::size_t, std::monostate, ZRankError>;
+enum class ZRangeError { WRONG_TYPE };
 
 using ZAddResult = std::variant<bool, ZAddError>;
+
+using ZRankResult = std::variant<std::size_t, std::monostate, ZRankError>;
+
+using ZRangeResult = std::variant<std::vector<std::string>, ZRangeError>;
 
 // Represents the incremented value or an increment error.
 using IncrResult = std::variant<std::int64_t, IncrError>;
@@ -118,7 +122,8 @@ class Store {
   void set(const std::string& key, const std::string& value,
            std::optional<std::chrono::milliseconds> ttl = std::nullopt);
 
-  // Retrieves a value and removes expired entries.
+  // Appends elements to the list and returns its length before
+  // serving waiters.
   //
   // Parameters:
   //   - key: The key to look up.
@@ -136,7 +141,8 @@ class Store {
   //   - Performs the operation atomically.
   std::optional<std::string> get(const std::string& key);
 
-  // Appends one or more elements to the end of a list.
+  // Appends one or more elements to the end of a list and returns
+  // its length before serving waiters.
   //
   // Parameters:
   //   - key: The key identifying the list.
@@ -449,6 +455,21 @@ class Store {
   //   - Returns ZRankError::WRONG_TYPE for incompatible values.
   //   - Does not modify the sorted set.
   ZRankResult zrank(const std::string& key, const std::string& member);
+
+  // Returns sorted-set members within an inclusive index range.
+  //
+  // Parameters:
+  //   - key: The sorted set key.
+  //   - start: Zero-based starting index.
+  //   - stop: Inclusive ending index.
+  //
+  // Ensures:
+  //   - Returns members in sorted order.
+  //   - Returns an empty vector if the key or range is empty.
+  //   - Returns ZRangeError::WRONG_TYPE for incompatible values.
+  //   - Does not modify the sorted set.
+  ZRangeResult zrange(const std::string& key, std::size_t start,
+                      std::size_t stop);
 
  private:
   // Retrieves stream entries with IDs strictly greater than the given ID.

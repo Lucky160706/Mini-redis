@@ -39,6 +39,7 @@ enum class CommandType {
   UNSUBSCRIBE,
   ZADD,
   ZRANK,
+  ZRANGE,
   UNKNOWN
 };
 
@@ -338,6 +339,20 @@ static std::string execute_zadd(const std::vector<std::string>& args,
 static std::string execute_zrank(const std::vector<std::string>& args,
                                  Store& store);
 
+// Executes ZRANGE and returns a RESP array or an error.
+//
+// Parameters:
+//   - args: Command name, key, start and stop indexes.
+//   - store: The shared storage engine.
+//
+// Ensures:
+//   - Parses non-negative integer indexes.
+//   - Returns members within the inclusive range.
+//   - Returns an empty RESP array for missing keys or empty ranges.
+//   - Returns an error for invalid arguments or incompatible data types.
+static std::string execute_zrange(const std::vector<std::string>& args,
+                                  Store& store);
+
 // Determines whether a command is allowed in subscribed mode.
 //
 // Parameters:
@@ -508,6 +523,9 @@ CommandResult execute_command(
     case CommandType::ZRANK:
       return {execute_zrank(args, store)};
 
+    case CommandType::ZRANGE:
+      return {execute_zrange(args, store)};
+
     case CommandType::UNKNOWN:
     default:
       return {"-ERR unknown command\r\n"};
@@ -602,6 +620,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::ZADD;
   } else if (normalized == "ZRANK") {
     return CommandType::ZRANK;
+  } else if (normalized == "ZRANGE") {
+    return CommandType::ZRANGE;
   }
 
   return CommandType::UNKNOWN;
@@ -1326,6 +1346,44 @@ static std::string execute_zrank(const std::vector<std::string>& args,
   }
 
   return "-ERR unknown ZRANK result\r\n";
+}
+
+static std::string execute_zrange(const std::vector<std::string>& args,
+                                  Store& store) {
+  if (args.size() != 4) {
+    return "-ERR wrong number of arguments for 'ZRANGE' command\r\n";
+  }
+
+  const std::string& key = args[1];
+
+  std::size_t start;
+  std::size_t stop;
+
+  const auto [start_ptr, start_ec] =
+      std::from_chars(args[2].data(), args[2].data() + args[2].size(), start);
+
+  const auto [stop_ptr, stop_ec] =
+      std::from_chars(args[3].data(), args[3].data() + args[3].size(), stop);
+
+  if (start_ec != std::errc{} || stop_ec != std::errc{} ||
+      start_ptr != args[2].data() + args[2].size() ||
+      stop_ptr != args[3].data() + args[3].size()) {
+    return "-ERR value is not an integer or out of range\r\n";
+  }
+
+  const auto result = store.zrange(key, start, stop);
+
+  if (const auto* members = std::get_if<std::vector<std::string>>(&result)) {
+    return resp::encode_array(*members);
+  } else if (const auto* error = std::get_if<ZRangeError>(&result)) {
+    switch (*error) {
+      case ZRangeError::WRONG_TYPE:
+        return "-WRONGTYPE Operation against a key holding the wrong kind of "
+               "value\r\n";
+    }
+  }
+
+  return "-ERR unknown ZRANGE result\r\n";
 }
 
 static bool is_allowed_in_subscribed_mode(const std::string& command) {

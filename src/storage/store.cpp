@@ -104,6 +104,11 @@ static std::optional<StreamId> parse_range_id(std::string_view id,
 //   - Returns the number of milliseconds since the Unix epoch.
 static std::uint64_t current_unix_time_ms();
 
+// ============================================================
+// String Operations
+// ============================================================
+
+// Stores a string value with an optional expiration time.
 void Store::set(const std::string& key, const std::string& value,
                 std::optional<std::chrono::milliseconds> ttl) {
   std::lock_guard<std::mutex> lk(mutex_);
@@ -118,6 +123,7 @@ void Store::set(const std::string& key, const std::string& value,
   ++key_versions_[key];
 }
 
+// Retrieves a string value or std::nullopt if unavailable.
 std::optional<std::string> Store::get(const std::string& key) {
   std::lock_guard lk(mutex_);
 
@@ -140,6 +146,51 @@ std::optional<std::string> Store::get(const std::string& key) {
 
   return std::nullopt;
 }
+
+IncrResult Store::incr(const std::string& key) {
+  std::lock_guard lk(mutex_);
+  const auto it = data_.find(key);
+
+  if (it == data_.end()) {
+    data_[key].value = std::to_string(1);
+    return std::int64_t{1};
+  }
+
+  auto& entry = it->second;
+
+  if (entry.expires_at && Clock::now() >= *entry.expires_at) {
+    entry.value = std::to_string(1);
+    entry.expires_at.reset();
+    return std::int64_t{1};
+  }
+
+  if (auto* value = std::get_if<std::string>(&entry.value)) {
+    std::int64_t number = 0;
+
+    auto [ptr, ec] =
+        std::from_chars(value->data(), value->data() + value->size(), number);
+
+    if (ec != std::errc{} || ptr != value->data() + value->size()) {
+      return IncrError::INVALID_INTEGER;
+    }
+
+    if (number == std::numeric_limits<std::int64_t>::max()) {
+      return IncrError::INTEGER_OVERFLOW;
+    }
+
+    number++;
+
+    *value = std::to_string(number);
+
+    return number;
+  }
+
+  return IncrError::WRONG_TYPE;
+}
+
+// ============================================================
+// List Operations
+// ============================================================
 
 std::size_t Store::rpush(const std::string& key,
                          std::span<const std::string> elements) {
@@ -643,47 +694,6 @@ void Store::mark_modified_locked(const std::string& key) {
   ++key_versions_[key];
 }
 
-IncrResult Store::incr(const std::string& key) {
-  std::lock_guard lk(mutex_);
-  const auto it = data_.find(key);
-
-  if (it == data_.end()) {
-    data_[key].value = std::to_string(1);
-    return std::int64_t{1};
-  }
-
-  auto& entry = it->second;
-
-  if (entry.expires_at && Clock::now() >= *entry.expires_at) {
-    entry.value = std::to_string(1);
-    entry.expires_at.reset();
-    return std::int64_t{1};
-  }
-
-  if (auto* value = std::get_if<std::string>(&entry.value)) {
-    std::int64_t number = 0;
-
-    auto [ptr, ec] =
-        std::from_chars(value->data(), value->data() + value->size(), number);
-
-    if (ec != std::errc{} || ptr != value->data() + value->size()) {
-      return IncrError::INVALID_INTEGER;
-    }
-
-    if (number == std::numeric_limits<std::int64_t>::max()) {
-      return IncrError::INTEGER_OVERFLOW;
-    }
-
-    number++;
-
-    *value = std::to_string(number);
-
-    return number;
-  }
-
-  return IncrError::WRONG_TYPE;
-}
-
 std::uint64_t Store::get_key_version(const std::string& key) {
   std::lock_guard lk(mutex_);
 
@@ -761,13 +771,32 @@ ZRankResult Store::zrank(const std::string& key, const std::string& member) {
     return ZRankError::WRONG_TYPE;
   }
 
-  const auto rank = sorted_set->rank(member);
+  const auto rank = sorted_set->zrank(member);
 
   if (!rank.has_value()) {
     return std::monostate{};
   }
 
   return *rank;
+}
+
+ZRangeResult Store::zrange(const std::string& key, std::size_t start,
+                           std::size_t stop) {
+  std::lock_guard lk(mutex_);
+
+  const auto it = data_.find(key);
+
+  if (it == data_.end()) {
+    return std::vector<std::string>{};
+  }
+
+  const auto* sorted_set = std::get_if<SortedSet>(&it->second.value);
+
+  if (!sorted_set) {
+    return ZRangeError::WRONG_TYPE;
+  }
+
+  return sorted_set->zrange(start, stop);
 }
 
 static std::optional<StreamId> parse_stream_id(std::string_view id) {

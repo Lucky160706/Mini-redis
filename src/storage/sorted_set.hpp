@@ -7,6 +7,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace miniredis {
 
@@ -27,7 +28,20 @@ class SortedSet {
   //   - Returns the rank according to score and lexicographical order.
   //   - Returns std::nullopt if the member does not exist.
   //   - Does not modify the sorted set.
-  std::optional<std::size_t> rank(const std::string& member) const;
+  std::optional<std::size_t> zrank(const std::string& member) const;
+
+  // Returns members within the inclusive range [start, stop].
+  //
+  // Parameters:
+  //   - start: Zero-based starting index.
+  //   - stop: Inclusive ending index.
+  //
+  // Ensures:
+  //   - Returns members in increasing score order.
+  //   - Returns an empty vector if the range is empty.
+  //   - Clamps stop to the last valid index when necessary.
+  //   - Does not modify the sorted set.
+  std::vector<std::string> zrange(std::size_t start, std::size_t stop) const;
 
  private:
   std::unordered_map<std::string, double> scores_;
