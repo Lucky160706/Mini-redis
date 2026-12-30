@@ -65,4 +65,6 @@ std::vector<std::string> SortedSet::zrange(std::int64_t start,
   return members;
 }
 
+std::size_t SortedSet::size() const { return ordered_.size(); }
+
 }  // namespace miniredis

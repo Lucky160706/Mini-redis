@@ -799,6 +799,24 @@ ZRangeResult Store::zrange(const std::string& key, std::int64_t start,
   return sorted_set->zrange(start, stop);
 }
 
+ZCardResult Store::zcard(const std::string& key) {
+  std::lock_guard lk(mutex_);
+
+  const auto it = data_.find(key);
+
+  if (it == data_.end()) {
+    return std::size_t{0};
+  }
+
+  const auto* sorted_set = std::get_if<SortedSet>(&it->second.value);
+
+  if (!sorted_set) {
+    return ZCardError::WRONG_TYPE;
+  }
+
+  return sorted_set->size();
+}
+
 static std::optional<StreamId> parse_stream_id(std::string_view id) {
   std::size_t dash_pos = id.find('-');
 

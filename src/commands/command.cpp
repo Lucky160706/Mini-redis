@@ -40,6 +40,7 @@ enum class CommandType {
   ZADD,
   ZRANK,
   ZRANGE,
+  ZCARD,
   UNKNOWN
 };
 
@@ -353,6 +354,19 @@ static std::string execute_zrank(const std::vector<std::string>& args,
 static std::string execute_zrange(const std::vector<std::string>& args,
                                   Store& store);
 
+// Executes ZCARD and returns the cardinality or a RESP error.
+//
+// Parameters:
+//   - args: Command name and sorted set key.
+//   - store: The shared storage engine.
+//
+// Ensures:
+//   - Returns a RESP integer containing the cardinality.
+//   - Returns zero for a missing key.
+//   - Returns an error for invalid arguments or incompatible types.
+static std::string execute_zcard(const std::vector<std::string>& args,
+                                 Store& store);
+
 // Determines whether a command is allowed in subscribed mode.
 //
 // Parameters:
@@ -526,6 +540,9 @@ CommandResult execute_command(
     case CommandType::ZRANGE:
       return {execute_zrange(args, store)};
 
+    case CommandType::ZCARD:
+      return {execute_zcard(args, store)};
+
     case CommandType::UNKNOWN:
     default:
       return {"-ERR unknown command\r\n"};
@@ -622,6 +639,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::ZRANK;
   } else if (normalized == "ZRANGE") {
     return CommandType::ZRANGE;
+  } else if (normalized == "ZCARD") {
+    return CommandType::ZCARD;
   }
 
   return CommandType::UNKNOWN;
@@ -1384,6 +1403,29 @@ static std::string execute_zrange(const std::vector<std::string>& args,
   }
 
   return "-ERR unknown ZRANGE result\r\n";
+}
+
+static std::string execute_zcard(const std::vector<std::string>& args,
+                                 Store& store) {
+  if (args.size() != 2) {
+    return "-ERR wrong number of arguments for 'ZCARD' command\r\n";
+  }
+
+  const std::string& key = args[1];
+
+  const auto result = store.zcard(key);
+
+  if (const auto* count = std::get_if<std::size_t>(&result)) {
+    return resp::encode_integer(*count);
+  } else if (const auto* error = std::get_if<ZCardError>(&result)) {
+    switch (*error) {
+      case ZCardError::WRONG_TYPE:
+        return "-WRONGTYPE Operation against a key holding the wrong kind of "
+               "value\r\n";
+    }
+  }
+
+  return "-ERR unknown ZCARD result\r\n";
 }
 
 static bool is_allowed_in_subscribed_mode(const std::string& command) {

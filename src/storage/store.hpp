@@ -37,11 +37,15 @@ enum class ZRankError { WRONG_TYPE };
 
 enum class ZRangeError { WRONG_TYPE };
 
+enum class ZCardError { WRONG_TYPE };
+
 using ZAddResult = std::variant<bool, ZAddError>;
 
 using ZRankResult = std::variant<std::size_t, std::monostate, ZRankError>;
 
 using ZRangeResult = std::variant<std::vector<std::string>, ZRangeError>;
+
+using ZCardResult = std::variant<std::size_t, ZCardError>;
 
 // Represents the incremented value or an increment error.
 using IncrResult = std::variant<std::int64_t, IncrError>;
@@ -471,6 +475,18 @@ class Store {
   //   - Does not modify the sorted set.
   ZRangeResult zrange(const std::string& key, std::int64_t start,
                       std::int64_t stop);
+
+  // Returns the cardinality of a sorted set or a type error.
+  //
+  // Parameters:
+  //   - key: Name of the sorted set.
+  //
+  // Ensures:
+  //   - Returns the number of members if the sorted set exists.
+  //   - Returns zero if the key does not exist.
+  //   - Returns WRONG_TYPE if the key holds another data type.
+  //   - Does not modify storage.
+  ZCardResult zcard(const std::string& key);
 
  private:
   // Retrieves stream entries with IDs strictly greater than the given ID.

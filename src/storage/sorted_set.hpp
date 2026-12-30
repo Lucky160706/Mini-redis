@@ -44,6 +44,14 @@ class SortedSet {
   //   - Returns an empty vector if the range is empty.
   std::vector<std::string> zrange(std::int64_t start, std::int64_t stop) const;
 
+  // Returns the number of unique members in the sorted set.
+  //
+  // Ensures:
+  //   - Returns zero if the sorted set is empty.
+  //   - Does not modify the sorted set.
+  //   - Runs in constant time.
+  std::size_t size() const;
+
  private:
   std::unordered_map<std::string, double> scores_;
   std::set<std::pair<double, std::string>> ordered_;
