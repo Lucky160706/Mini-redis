@@ -9,6 +9,7 @@
 
 #include "../commands/command.hpp"
 #include "../protocol/resp.hpp"
+#include "../pubsub/pubsub.hpp"
 
 namespace miniredis {
 
@@ -20,6 +21,7 @@ void handle_connection(
   char buffer[kBufferSize];
 
   TransactionContext transaction;
+  SubscriptionContext subscription;
 
   bool is_registered_replica = false;
 
@@ -46,9 +48,9 @@ void handle_connection(
     const std::vector<std::string> args = resp::parse_request(request);
 
     // Execute the command and obtain its result.
-    const CommandResult result =
-        execute_command(args, *store, transaction, server_config,
-                        *replication_state, replication_manager.get());
+    const CommandResult result = execute_command(
+        args, *store, transaction, server_config, *replication_state,
+        replication_manager.get(), &subscription);
 
     if (server_config.role == ServerRole::MASTER && result.should_propagate) {
       replication_manager->propagate(resp::encode_array(args),

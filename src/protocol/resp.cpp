@@ -183,4 +183,10 @@ std::string encode_rdb_transfer(std::string_view binary_contents) {
   return response;
 }
 
+std::string encode_subscribe_response(const std::string& channel,
+                                      std::size_t count) {
+  return "*3\r\n" + encode_bulk_string("subscribe") +
+         encode_bulk_string(channel) + encode_integer(count);
+}
+
 }  // namespace miniredis::resp

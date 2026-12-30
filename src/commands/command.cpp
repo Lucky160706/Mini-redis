@@ -34,6 +34,7 @@ enum class CommandType {
   CONFIG,
   WAIT,
   KEYS,
+  SUBSCRIBE,
   UNKNOWN
 };
 
@@ -254,6 +255,18 @@ static std::string execute_wait(const std::vector<std::string>& args,
 static std::string execute_keys(const std::vector<std::string>& args,
                                 Store& store);
 
+// Registers the current client as a subscriber to a channel.
+//
+// Parameters:
+//   - args: The SUBSCRIBE command and its channel name.
+//   - subscription: The current client's subscription state.
+//
+// Ensures:
+//   - Registers the requested channel without duplicates.
+//   - Returns a RESP subscription acknowledgement.
+static std::string execute_subscribe(const std::vector<std::string>& args,
+                                     SubscriptionContext& subscription);
+
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
@@ -263,7 +276,8 @@ CommandResult execute_command(const std::vector<std::string>& args,
                               Store& store, TransactionContext& transaction,
                               const ServerConfig& config,
                               ReplicationState& replication,
-                              ReplicationManager* replication_manager) {
+                              ReplicationManager* replication_manager,
+                              SubscriptionContext* subscription) {
   if (args.empty()) {
     return {"-ERR empty command\r\n"};
   }
@@ -377,6 +391,9 @@ CommandResult execute_command(const std::vector<std::string>& args,
     case CommandType::KEYS:
       return {execute_keys(args, store)};
 
+    case CommandType::SUBSCRIBE:
+      return {execute_subscribe(args, *subscription)};
+
     case CommandType::UNKNOWN:
     default:
       return {"-ERR unknown command\r\n"};
@@ -461,6 +478,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::WAIT;
   } else if (normalized == "KEYS") {
     return CommandType::KEYS;
+  } else if (normalized == "SUBSCRIBE") {
+    return CommandType::SUBSCRIBE;
   }
 
   return CommandType::UNKNOWN;
@@ -1065,6 +1084,21 @@ static std::string execute_keys(const std::vector<std::string>& args,
   std::vector<std::string> keys = store.keys();
 
   return resp::encode_array(keys);
+}
+
+static std::string execute_subscribe(const std::vector<std::string>& args,
+                                     SubscriptionContext& subscription) {
+  if (args.size() != 2) {
+    return "-ERR wrong number of arguments "
+           "for "
+           "'SUBSCRIBE' command\r\n";
+  }
+
+  const std::string& channel = args[1];
+
+  subscription.channels.insert(channel);
+
+  return resp::encode_subscribe_response(channel, subscription.channels.size());
 }
 
 }  // namespace miniredis

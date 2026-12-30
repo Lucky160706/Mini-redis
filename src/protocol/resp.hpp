@@ -91,6 +91,18 @@ std::string encode_stream_read(const std::vector<StreamReadResult>& streams);
 //   - Does not append a trailing CRLF.
 std::string encode_rdb_transfer(std::string_view binary_contents);
 
+// Encodes a channel subscription acknowledgement.
+//
+// Parameters:
+//   - channel: The subscribed channel name.
+//   - count: The client's current number of subscriptions.
+//
+// Ensures:
+//   - Returns a RESP array containing two bulk strings
+//     followed by one integer.
+std::string encode_subscribe_response(const std::string& channel,
+                                      std::size_t count);
+
 }  // namespace miniredis::resp
 
 #endif  // RESP_HPP
