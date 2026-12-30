@@ -1256,10 +1256,16 @@ static std::string execute_config(const std::vector<std::string>& args,
 
   if (parameter == "dir") {
     return resp::encode_array({parameter, config.dir});
-  }
-
-  if (parameter == "dbfilename") {
+  } else if (parameter == "dbfilename") {
     return resp::encode_array({parameter, config.dbfilename});
+  } else if (parameter == "appendonly") {
+    return resp::encode_array({parameter, config.appendonly});
+  } else if (parameter == "appenddirname") {
+    return resp::encode_array({parameter, config.appenddirname});
+  } else if (parameter == "appendfilename") {
+    return resp::encode_array({parameter, config.appendfilename});
+  } else if (parameter == "appendfsync") {
+    return resp::encode_array({parameter, config.appendfsync});
   }
 
   return resp::encode_array({});

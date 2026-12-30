@@ -2,6 +2,7 @@
 #define CONFIG_H
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 
@@ -27,9 +28,17 @@ struct ServerConfig {
 
   std::optional<MasterEndpoint> upstream_master = std::nullopt;
 
-  std::string dir = ".";
+  std::string dir = std::filesystem::current_path().string();
 
   std::string dbfilename = "dump.rdb";
+
+  std::string appendonly = "no";
+
+  std::string appenddirname = "appendonlydir";
+
+  std::string appendfilename = "appendonly.aof";
+
+  std::string appendfsync = "everysec";
 };
 
 // Parses command-line arguments into the server configuration.
