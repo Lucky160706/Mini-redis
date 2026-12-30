@@ -29,15 +29,26 @@ std::optional<std::size_t> SortedSet::zrank(const std::string& member) const {
   return static_cast<std::size_t>(std::distance(ordered_.begin(), ordered_it));
 }
 
-std::vector<std::string> SortedSet::zrange(std::size_t start,
-                                           std::size_t stop) const {
-  const std::size_t size = ordered_.size();
+std::vector<std::string> SortedSet::zrange(std::int64_t start,
+                                           std::int64_t stop) const {
+  const std::int64_t size = static_cast<std::int64_t>(ordered_.size());
 
-  // Reject invalid ranges and clamp stop to the last valid index.
+  // Normalize negative indexes relative to the sorted set size.
+  if (start < 0) {
+    start = std::max(std::int64_t{0}, start + size);
+  }
+
+  if (stop < 0) {
+    stop = std::max(std::int64_t{0}, stop + size);
+  }
+
+  // Clamp the ending index to the last valid position.
+  stop = std::min(size - 1, stop);
+
+  // Reject invalid ranges.
   if (start >= size || start > stop) {
     return {};
   }
-  stop = std::min(stop, size - 1);
 
   std::vector<std::string> members;
 

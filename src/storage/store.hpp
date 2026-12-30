@@ -4,6 +4,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -468,8 +469,8 @@ class Store {
   //   - Returns an empty vector if the key or range is empty.
   //   - Returns ZRangeError::WRONG_TYPE for incompatible values.
   //   - Does not modify the sorted set.
-  ZRangeResult zrange(const std::string& key, std::size_t start,
-                      std::size_t stop);
+  ZRangeResult zrange(const std::string& key, std::int64_t start,
+                      std::int64_t stop);
 
  private:
   // Retrieves stream entries with IDs strictly greater than the given ID.

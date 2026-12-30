@@ -780,8 +780,8 @@ ZRankResult Store::zrank(const std::string& key, const std::string& member) {
   return *rank;
 }
 
-ZRangeResult Store::zrange(const std::string& key, std::size_t start,
-                           std::size_t stop) {
+ZRangeResult Store::zrange(const std::string& key, std::int64_t start,
+                           std::int64_t stop) {
   std::lock_guard lk(mutex_);
 
   const auto it = data_.find(key);

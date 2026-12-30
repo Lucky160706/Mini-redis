@@ -1356,8 +1356,8 @@ static std::string execute_zrange(const std::vector<std::string>& args,
 
   const std::string& key = args[1];
 
-  std::size_t start;
-  std::size_t stop;
+  std::int64_t start;
+  std::int64_t stop;
 
   const auto [start_ptr, start_ec] =
       std::from_chars(args[2].data(), args[2].data() + args[2].size(), start);

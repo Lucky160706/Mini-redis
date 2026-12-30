@@ -2,6 +2,7 @@
 #define SORTED_SET_H
 
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <optional>
 #include <set>
@@ -30,18 +31,18 @@ class SortedSet {
   //   - Does not modify the sorted set.
   std::optional<std::size_t> zrank(const std::string& member) const;
 
-  // Returns members within the inclusive range [start, stop].
+  // Returns members within an inclusive range supporting negative indexes.
   //
   // Parameters:
-  //   - start: Zero-based starting index.
-  //   - stop: Inclusive ending index.
+  //   - start: Starting index, possibly negative.
+  //   - stop: Inclusive ending index, possibly negative.
   //
   // Ensures:
-  //   - Returns members in increasing score order.
+  //   - Normalizes negative indexes relative to the sorted set size.
+  //   - Clamps indexes according to the range requirements.
+  //   - Returns members in sorted order.
   //   - Returns an empty vector if the range is empty.
-  //   - Clamps stop to the last valid index when necessary.
-  //   - Does not modify the sorted set.
-  std::vector<std::string> zrange(std::size_t start, std::size_t stop) const;
+  std::vector<std::string> zrange(std::int64_t start, std::int64_t stop) const;
 
  private:
   std::unordered_map<std::string, double> scores_;
