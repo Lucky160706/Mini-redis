@@ -1,6 +1,9 @@
 #ifndef SORTED_SET_H
 #define SORTED_SET_H
 
+#include <cstddef>
+#include <iterator>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -14,6 +17,17 @@ class SortedSet {
   // Returns true if a new member is inserted,
   // or false if the member already exists.
   bool add(const std::string& member, double score);
+
+  // Returns the zero-based rank of a member, or std::nullopt if absent.
+  //
+  // Parameters:
+  //   - member: The member whose rank is requested.
+  //
+  // Ensures:
+  //   - Returns the rank according to score and lexicographical order.
+  //   - Returns std::nullopt if the member does not exist.
+  //   - Does not modify the sorted set.
+  std::optional<std::size_t> rank(const std::string& member) const;
 
  private:
   std::unordered_map<std::string, double> scores_;

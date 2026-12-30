@@ -38,6 +38,7 @@ enum class CommandType {
   PUBLISH,
   UNSUBSCRIBE,
   ZADD,
+  ZRANK,
   UNKNOWN
 };
 
@@ -324,6 +325,19 @@ static std::string execute_unsubscribe(const std::vector<std::string>& args,
 static std::string execute_zadd(const std::vector<std::string>& args,
                                 Store& store);
 
+// Executes ZRANK and returns a member's rank or an appropriate response.
+//
+// Parameters:
+//   - args: Command name, key and member.
+//   - store: The shared storage engine.
+//
+// Ensures:
+//   - Returns a RESP integer if the member exists.
+//   - Returns a null bulk string if the key or member is absent.
+//   - Returns an error for invalid arguments or incompatible data types.
+static std::string execute_zrank(const std::vector<std::string>& args,
+                                 Store& store);
+
 // Determines whether a command is allowed in subscribed mode.
 //
 // Parameters:
@@ -491,6 +505,9 @@ CommandResult execute_command(
     case CommandType::ZADD:
       return {execute_zadd(args, store)};
 
+    case CommandType::ZRANK:
+      return {execute_zrank(args, store)};
+
     case CommandType::UNKNOWN:
     default:
       return {"-ERR unknown command\r\n"};
@@ -583,6 +600,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::UNSUBSCRIBE;
   } else if (normalized == "ZADD") {
     return CommandType::ZADD;
+  } else if (normalized == "ZRANK") {
+    return CommandType::ZRANK;
   }
 
   return CommandType::UNKNOWN;
@@ -1280,6 +1299,33 @@ static std::string execute_zadd(const std::vector<std::string>& args,
   }
 
   return "-ERR unknown ZADD result\r\n";
+}
+
+// Executes ZRANK and returns a member's rank or an appropriate response.
+static std::string execute_zrank(const std::vector<std::string>& args,
+                                 Store& store) {
+  if (args.size() != 3) {
+    return "-ERR wrong number of arguments for 'ZRANK' command\r\n";
+  }
+
+  const std::string& key = args[1];
+  const std::string& member = args[2];
+
+  const auto result = store.zrank(key, member);
+
+  if (const auto* rank = std::get_if<std::size_t>(&result)) {
+    return resp::encode_integer(*rank);
+  } else if (std::holds_alternative<std::monostate>(result)) {
+    return "$-1\r\n";
+  } else if (const auto* error = std::get_if<ZRankError>(&result)) {
+    switch (*error) {
+      case ZRankError::WRONG_TYPE:
+        return "-WRONGTYPE Operation against a key holding the wrong kind of "
+               "value\r\n";
+    }
+  }
+
+  return "-ERR unknown ZRANK result\r\n";
 }
 
 static bool is_allowed_in_subscribed_mode(const std::string& command) {

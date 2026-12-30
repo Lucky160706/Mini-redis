@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -30,6 +31,10 @@ enum class XReadError { WRONG_TYPE, INVALID_ID };
 enum class IncrError { WRONG_TYPE, INVALID_INTEGER, INTEGER_OVERFLOW };
 
 enum class ZAddError { WRONG_TYPE, INVALID_SCORE };
+
+enum class ZRankError { WRONG_TYPE };
+
+using ZRankResult = std::variant<std::size_t, std::monostate, ZRankError>;
 
 using ZAddResult = std::variant<bool, ZAddError>;
 
@@ -431,6 +436,19 @@ class Store {
   //   - std::nullopt: The key contains an incompatible data type.
   ZAddResult zadd(const std::string& key, const std::string& member,
                   const std::string& score);
+
+  // Returns a member's rank, an empty result, or a type error.
+  //
+  // Parameters:
+  //   - key: The sorted set key.
+  //   - member: The member whose rank is requested.
+  //
+  // Ensures:
+  //   - Returns the zero-based rank if the member exists.
+  //   - Returns std::monostate if the key or member is absent.
+  //   - Returns ZRankError::WRONG_TYPE for incompatible values.
+  //   - Does not modify the sorted set.
+  ZRankResult zrank(const std::string& key, const std::string& member);
 
  private:
   // Retrieves stream entries with IDs strictly greater than the given ID.

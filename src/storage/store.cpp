@@ -746,6 +746,30 @@ ZAddResult Store::zadd(const std::string& key, const std::string& member,
   return inserted;
 }
 
+ZRankResult Store::zrank(const std::string& key, const std::string& member) {
+  std::lock_guard lk(mutex_);
+
+  const auto it = data_.find(key);
+
+  if (it == data_.end()) {
+    return std::monostate{};
+  }
+
+  const auto* sorted_set = std::get_if<SortedSet>(&it->second.value);
+
+  if (!sorted_set) {
+    return ZRankError::WRONG_TYPE;
+  }
+
+  const auto rank = sorted_set->rank(member);
+
+  if (!rank.has_value()) {
+    return std::monostate{};
+  }
+
+  return *rank;
+}
+
 static std::optional<StreamId> parse_stream_id(std::string_view id) {
   std::size_t dash_pos = id.find('-');
 
