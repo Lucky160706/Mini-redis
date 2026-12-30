@@ -41,16 +41,31 @@ struct ServerConfig {
   std::string appendfsync = "everysec";
 };
 
-// Parses command-line arguments into the server configuration.
+// Parses command-line arguments into a ServerConfig.
+//
+// Example:
+//   ./your_program.sh --port 6380 --appendonly yes
 //
 // Parameters:
-//   - argc: The number of command-line arguments.
-//   - argv: The array of command-line argument strings.
+//   - argc: Number of command-line arguments.
+//   - argv: Array of command-line arguments.
 //
 // Ensures:
-//   - Uses port 6379 when no custom port is provided.
-//   - Uses the specified port when --port is provided.
-//   - Returns std::nullopt if the configuration is invalid.
+//   - Starts with the default ServerConfig values.
+//   - Overrides configuration values using the following flags:
+//       --port           : Server listening port.
+//       --replicaof      : Master endpoint and replica role.
+//       --dir            : Data storage directory.
+//       --dbfilename     : RDB filename.
+//       --appendonly     : AOF enabled or disabled.
+//       --appenddirname  : AOF directory name.
+//       --appendfilename : AOF filename.
+//       --appendfsync    : AOF synchronization policy.
+//   - Preserves defaults for omitted flags.
+//   - Ignores unrecognized arguments.
+//   - Returns std::nullopt if a recognized flag is missing its value,
+//     or if the port or master endpoint is invalid.
+//   - Otherwise, returns the resulting ServerConfig.
 std::optional<ServerConfig> parse_arguments(int argc, char** argv);
 
 }  // namespace miniredis

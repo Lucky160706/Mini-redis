@@ -77,6 +77,30 @@ std::optional<ServerConfig> parse_arguments(int argc, char** argv) {
       }
 
       server_config.dbfilename = argv[++i];
+    } else if (arg == "--appendonly") {
+      if (i + 1 >= argc) {
+        return std::nullopt;
+      }
+
+      server_config.appendonly = argv[++i];
+    } else if (arg == "--appenddirname") {
+      if (i + 1 >= argc) {
+        return std::nullopt;
+      }
+
+      server_config.appenddirname = argv[++i];
+    } else if (arg == "--appendfilename") {
+      if (i + 1 >= argc) {
+        return std::nullopt;
+      }
+
+      server_config.appendfilename = argv[++i];
+    } else if (arg == "--appendfsync") {
+      if (i + 1 >= argc) {
+        return std::nullopt;
+      }
+
+      server_config.appendfsync = argv[++i];
     }
   }
 
