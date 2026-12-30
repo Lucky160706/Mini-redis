@@ -37,6 +37,7 @@ enum class CommandType {
   SUBSCRIBE,
   PUBLISH,
   UNSUBSCRIBE,
+  ZADD,
   UNKNOWN
 };
 
@@ -310,6 +311,19 @@ static std::string execute_unsubscribe(const std::vector<std::string>& args,
                                        SubscriptionContext& subscription,
                                        PubSubManager& pubsub_manager);
 
+// Executes ZADD and returns the number of newly inserted members.
+//
+// Parameters:
+//   - args: Command name, key, score and member.
+//   - store: The shared storage engine.
+//
+// Ensures:
+//   - Parses the numerical score.
+//   - Inserts or updates the specified member.
+//   - Returns a RESP integer or an appropriate error response.
+static std::string execute_zadd(const std::vector<std::string>& args,
+                                Store& store);
+
 // Determines whether a command is allowed in subscribed mode.
 //
 // Parameters:
@@ -474,6 +488,9 @@ CommandResult execute_command(
 
       return {execute_unsubscribe(args, *subscription, *pubsub_manager)};
 
+    case CommandType::ZADD:
+      return {execute_zadd(args, store)};
+
     case CommandType::UNKNOWN:
     default:
       return {"-ERR unknown command\r\n"};
@@ -564,6 +581,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::PUBLISH;
   } else if (normalized == "UNSUBSCRIBE") {
     return CommandType::UNSUBSCRIBE;
+  } else if (normalized == "ZADD") {
+    return CommandType::ZADD;
   }
 
   return CommandType::UNKNOWN;
@@ -1232,6 +1251,35 @@ static std::string execute_unsubscribe(const std::vector<std::string>& args,
 
   return resp::encode_subscription_response("unsubscribe", channel,
                                             subscription.channels.size());
+}
+
+// Executes ZADD and returns a RESP integer or error response.
+static std::string execute_zadd(const std::vector<std::string>& args,
+                                Store& store) {
+  if (args.size() != 4) {
+    return "-ERR wrong number of arguments for 'ZADD' command\r\n";
+  }
+
+  const std::string& key = args[1];
+  const std::string& score = args[2];
+  const std::string& member = args[3];
+
+  const auto result = store.zadd(key, member, score);
+
+  if (const auto* inserted = std::get_if<bool>(&result)) {
+    return resp::encode_integer(*inserted);
+  } else if (const auto* error = std::get_if<ZAddError>(&result)) {
+    switch (*error) {
+      case ZAddError::WRONG_TYPE:
+        return "-WRONGTYPE Operation against a key holding the wrong kind of "
+               "value\r\n";
+
+      case ZAddError::INVALID_SCORE:
+        return "-ERR value is not a valid float\r\n";
+    }
+  }
+
+  return "-ERR unknown ZADD result\r\n";
 }
 
 static bool is_allowed_in_subscribed_mode(const std::string& command) {

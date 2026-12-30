@@ -12,6 +12,8 @@
 #include <unordered_map>
 #include <variant>
 
+#include "sorted_set.hpp"
+
 namespace miniredis {
 
 // Represents the supported types of stored values.
@@ -26,6 +28,10 @@ enum class XRangeError { WRONG_TYPE, INVALID_ID };
 enum class XReadError { WRONG_TYPE, INVALID_ID };
 
 enum class IncrError { WRONG_TYPE, INVALID_INTEGER, INTEGER_OVERFLOW };
+
+enum class ZAddError { WRONG_TYPE, INVALID_SCORE };
+
+using ZAddResult = std::variant<bool, ZAddError>;
 
 // Represents the incremented value or an increment error.
 using IncrResult = std::variant<std::int64_t, IncrError>;
@@ -66,7 +72,7 @@ struct StreamReadResult {
 using List = std::deque<std::string>;
 
 // Represents a supported Redis value type.
-using Value = std::variant<std::string, List, Stream>;
+using Value = std::variant<std::string, List, Stream, SortedSet>;
 
 // Represents the inserted stream ID or an XADD error.
 using XAddResult = std::variant<std::string, XAddError>;
@@ -411,6 +417,20 @@ class Store {
   //   - Does not guarantee any particular key order.
   //   - Provides thread-safe access to the storage.
   std::vector<std::string> keys();
+
+  // Inserts or updates a member in a sorted set.
+  //
+  // Parameters:
+  //   - key: The sorted set's storage key.
+  //   - member: The unique member identifier.
+  //   - score: The member's numerical score.
+  //
+  // Returns:
+  //   - true: A new member was inserted.
+  //   - false: An existing member was updated or unchanged.
+  //   - std::nullopt: The key contains an incompatible data type.
+  ZAddResult zadd(const std::string& key, const std::string& member,
+                  const std::string& score);
 
  private:
   // Retrieves stream entries with IDs strictly greater than the given ID.

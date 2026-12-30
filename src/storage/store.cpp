@@ -1,6 +1,7 @@
 #include "store.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <utility>
@@ -711,6 +712,38 @@ std::vector<std::string> Store::keys() {
   }
 
   return keys;
+}
+
+ZAddResult Store::zadd(const std::string& key, const std::string& member,
+                       const std::string& score) {
+  double parsed_score;
+
+  const auto [ptr, ec] =
+      std::from_chars(score.data(), score.data() + score.size(), parsed_score);
+
+  if (ec != std::errc{} || ptr != score.data() + score.size() ||
+      std::isnan(parsed_score)) {
+    return ZAddError::INVALID_SCORE;
+  }
+
+  std::lock_guard lk(mutex_);
+  auto it = data_.find(key);
+
+  if (it == data_.end()) {
+    it = data_.emplace(key, Entry{SortedSet{}, std::nullopt}).first;
+  }
+
+  auto* sorted_set = std::get_if<SortedSet>(&it->second.value);
+
+  if (!sorted_set) {
+    return ZAddError::WRONG_TYPE;
+  }
+
+  const bool inserted = sorted_set->add(member, parsed_score);
+
+  mark_modified_locked(key);
+
+  return inserted;
 }
 
 static std::optional<StreamId> parse_stream_id(std::string_view id) {

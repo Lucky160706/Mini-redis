@@ -11,7 +11,8 @@ clang++ -std=c++20 -Wall -Wextra \
   src/replication/replication.cpp \
   src/config/config.cpp \
   src/server/connection.cpp \
-  src/pubsub/pubsub.cpp
+  src/pubsub/pubsub.cpp \
+  src/storage/sorted_set.cpp \
   -o redis
 
 exec ./redis "$@"
