@@ -3,10 +3,16 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include "../network/socket.hpp"
+#include "../protocol/resp.hpp"
 
 namespace miniredis {
 
@@ -30,7 +36,8 @@ struct SubscriptionContext {
 class PubSubManager {
  public:
   // Registers a client subscription to a channel.
-  void subscribe(ClientId client_id, const std::string& channel);
+  void subscribe(ClientId client_id, const std::shared_ptr<Socket>& socket,
+                 const std::string& channel);
 
   // Returns the number of clients subscribed to a channel.
   std::size_t subscriber_count(const std::string& channel) const;
@@ -38,8 +45,14 @@ class PubSubManager {
   // Removes client from all its subscribed channels
   void remove_client(const SubscriptionContext& subscription);
 
+  // Publishes a message to channel subscribers and returns the recipient count.
+  std::size_t publish(const std::string& channel,
+                      const std::string& message) const;
+
  private:
   std::unordered_map<std::string, std::unordered_set<ClientId>> channels_;
+
+  std::unordered_map<ClientId, std::weak_ptr<Socket>> client_sockets_;
 
   mutable std::mutex mutex_;
 };

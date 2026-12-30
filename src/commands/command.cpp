@@ -274,9 +274,10 @@ static std::string execute_keys(const std::vector<std::string>& args,
 // Ensures:
 //   - Registers the requested channel without duplicates.
 //   - Returns a RESP subscription acknowledgement.
-static std::string execute_subscribe(const std::vector<std::string>& args,
-                                     SubscriptionContext& subscription,
-                                     PubSubManager& pubsub_manager);
+static std::string execute_subscribe(
+    const std::vector<std::string>& args, SubscriptionContext& subscription,
+    PubSubManager& pubsub_manager,
+    const std::shared_ptr<Socket>& connection_socket);
 
 // Returns the number of clients subscribed to the specified channel.
 //
@@ -290,7 +291,7 @@ static std::string execute_subscribe(const std::vector<std::string>& args,
 //   - Does not modify the subscription registry.
 //   - Does not deliver messages to subscribers.
 static std::string execute_publish(const std::vector<std::string>& args,
-                                   const PubSubManager& pubsub_manager);
+                                   PubSubManager& pubsub_manager);
 
 // Determines whether a command is allowed in subscribed mode.
 //
@@ -310,13 +311,12 @@ static bool is_allowed_in_subscribed_mode(const std::string& command);
 // ============================================================
 
 // Executes or queues a command using the server's configuration.
-CommandResult execute_command(const std::vector<std::string>& args,
-                              Store& store, TransactionContext& transaction,
-                              const ServerConfig& config,
-                              ReplicationState& replication,
-                              ReplicationManager* replication_manager,
-                              SubscriptionContext* subscription,
-                              PubSubManager* pubsub_manager) {
+CommandResult execute_command(
+    const std::vector<std::string>& args, Store& store,
+    TransactionContext& transaction, const ServerConfig& config,
+    ReplicationState& replication, ReplicationManager* replication_manager,
+    SubscriptionContext* subscription, PubSubManager* pubsub_manager,
+    const std::shared_ptr<Socket>& connection_socket) {
   if (args.empty()) {
     return {"-ERR empty command\r\n"};
   }
@@ -436,11 +436,12 @@ CommandResult execute_command(const std::vector<std::string>& args,
       return {execute_keys(args, store)};
 
     case CommandType::SUBSCRIBE:
-      if (!subscription || !pubsub_manager) {
+      if (!subscription || !pubsub_manager || !connection_socket) {
         return {"-ERR Pub/Sub unavailable\r\n"};
       }
 
-      return {execute_subscribe(args, *subscription, *pubsub_manager)};
+      return {execute_subscribe(args, *subscription, *pubsub_manager,
+                                connection_socket)};
 
     case CommandType::PUBLISH:
       if (!pubsub_manager) {
@@ -1154,9 +1155,10 @@ static std::string execute_keys(const std::vector<std::string>& args,
   return resp::encode_array(keys);
 }
 
-static std::string execute_subscribe(const std::vector<std::string>& args,
-                                     SubscriptionContext& subscription,
-                                     PubSubManager& pubsub_manager) {
+static std::string execute_subscribe(
+    const std::vector<std::string>& args, SubscriptionContext& subscription,
+    PubSubManager& pubsub_manager,
+    const std::shared_ptr<Socket>& connection_socket) {
   if (args.size() != 2) {
     return "-ERR wrong number of arguments "
            "for "
@@ -1167,13 +1169,13 @@ static std::string execute_subscribe(const std::vector<std::string>& args,
 
   subscription.channels.insert(channel);
 
-  pubsub_manager.subscribe(subscription.client_id, channel);
+  pubsub_manager.subscribe(subscription.client_id, connection_socket, channel);
 
   return resp::encode_subscribe_response(channel, subscription.channels.size());
 }
 
 static std::string execute_publish(const std::vector<std::string>& args,
-                                   const PubSubManager& pubsub_manager) {
+                                   PubSubManager& pubsub_manager) {
   if (args.size() != 3) {
     return "-ERR wrong number of arguments "
            "for "
@@ -1182,7 +1184,9 @@ static std::string execute_publish(const std::vector<std::string>& args,
 
   const std::string& channel = args[1];
 
-  return resp::encode_integer(pubsub_manager.subscriber_count(channel));
+  const std::string& message = args[2];
+
+  return resp::encode_integer(pubsub_manager.publish(channel, message));
 }
 
 static bool is_allowed_in_subscribed_mode(const std::string& command) {

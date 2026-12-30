@@ -51,9 +51,10 @@ void handle_connection(
     const std::vector<std::string> args = resp::parse_request(request);
 
     // Execute the command and obtain its result.
-    const CommandResult result = execute_command(
-        args, *store, transaction, server_config, *replication_state,
-        replication_manager.get(), &subscription, pubsub_manager.get());
+    const CommandResult result =
+        execute_command(args, *store, transaction, server_config,
+                        *replication_state, replication_manager.get(),
+                        &subscription, pubsub_manager.get(), connection_socket);
 
     if (server_config.role == ServerRole::MASTER && result.should_propagate) {
       replication_manager->propagate(resp::encode_array(args),
@@ -85,6 +86,9 @@ void handle_connection(
         break;
     }
   }
+
+  // Removes all subscriptions associated with the disconnected client.
+  pubsub_manager->remove_client(subscription);
 
   // Release the manager's ownership when the replica disconnects.
   if (is_registered_replica) {

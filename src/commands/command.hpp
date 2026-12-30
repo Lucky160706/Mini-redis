@@ -61,13 +61,14 @@ struct CommandResult {
 //   - Dispatches the command to the appropriate handler.
 //   - Returns the command execution result.
 //   - Does not take ownership of the optional managers.
-CommandResult execute_command(const std::vector<std::string>& args,
-                              Store& store, TransactionContext& transaction,
-                              const ServerConfig& config,
-                              ReplicationState& replication,
-                              ReplicationManager* replication_manager = nullptr,
-                              SubscriptionContext* subscription = nullptr,
-                              PubSubManager* pubsub_manager = nullptr);
+CommandResult execute_command(
+    const std::vector<std::string>& args, Store& store,
+    TransactionContext& transaction, const ServerConfig& config,
+    ReplicationState& replication,
+    ReplicationManager* replication_manager = nullptr,
+    SubscriptionContext* subscription = nullptr,
+    PubSubManager* pubsub_manager = nullptr,
+    const std::shared_ptr<Socket>& connection_socket = {});
 
 // Returns whether the command belongs to the supported write commands.
 bool is_write_command(std::string_view command);
