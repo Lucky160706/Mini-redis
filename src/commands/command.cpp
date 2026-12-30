@@ -49,8 +49,17 @@ static std::string normalize(std::string_view input);
 // Returns CommandType::UNKNOWN if unsupported.
 static CommandType parse_command_type(std::string_view command);
 
-// Executes PING and returns a PONG response.
-static std::string execute_ping();
+// Returns the appropriate PING response for the current client.
+//
+// Parameters:
+//   - subscription: The client's optional subscription context.
+//
+// Ensures:
+//   - Returns a RESP array if the client is in subscribed mode.
+//   - Returns a RESP simple string otherwise.
+//   - Does not modify the subscription state.
+static std::string execute_ping(const std::vector<std::string>& args,
+                                SubscriptionContext* subscription);
 
 // Executes ECHO and returns the supplied message.
 static std::string execute_echo(const std::vector<std::string>& args);
@@ -318,7 +327,7 @@ CommandResult execute_command(const std::vector<std::string>& args,
 
   switch (command) {
     case CommandType::PING:
-      return {execute_ping()};
+      return {execute_ping(args, subscription)};
 
     case CommandType::ECHO:
       return {execute_echo(args)};
@@ -508,7 +517,18 @@ static CommandType parse_command_type(std::string_view command) {
 // ============================================================
 
 // Executes PING.
-static std::string execute_ping() { return "+PONG\r\n"; }
+static std::string execute_ping(const std::vector<std::string>& args,
+                                SubscriptionContext* subscription) {
+  if (args.size() != 1) {
+    return "-ERR wrong number of arguments for 'PING' command\r\n";
+  }
+
+  if (subscription && subscription->is_subscribed()) {
+    return resp::encode_array({"pong", ""});
+  }
+
+  return "+PONG\r\n";
+}
 
 // Executes ECHO.
 static std::string execute_echo(const std::vector<std::string>& args) {
