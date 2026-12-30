@@ -13,6 +13,7 @@ clang++ -std=c++20 -Wall -Wextra \
   src/server/connection.cpp \
   src/pubsub/pubsub.cpp \
   src/storage/sorted_set.cpp \
+  src/persistence/aof.cpp \
   -o redis
 
 exec ./redis "$@"

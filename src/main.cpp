@@ -19,6 +19,7 @@
 #include "commands/command.hpp"
 #include "config/config.hpp"
 #include "network/socket.hpp"
+#include "persistence/aof.hpp"
 #include "persistence/rdb.hpp"
 #include "protocol/resp.hpp"
 #include "pubsub/pubsub.hpp"
@@ -63,6 +64,8 @@ int main(int argc, char** argv) {
     std::cerr << "Invalid server configuration\n";
     return EXIT_FAILURE;
   }
+
+  initialize_aof(server_config.value());
 
   // 2. Initialize shared server state.
   auto store = std::make_shared<Store>();
