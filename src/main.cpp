@@ -65,9 +65,10 @@ int main(int argc, char** argv) {
     return EXIT_FAILURE;
   }
 
+  // 2. Initialize the append-only directory if AOF is enabled.
   initialize_aof(server_config.value());
 
-  // 2. Initialize shared server state.
+  // 3. Initialize shared server state.
   auto store = std::make_shared<Store>();
 
   auto replication_state = std::make_shared<ReplicationState>();
@@ -76,7 +77,7 @@ int main(int argc, char** argv) {
 
   auto pubsub_manager = std::make_shared<PubSubManager>();
 
-  // 3. Restore persisted database contents.
+  // 4. Restore persisted database contents.
   try {
     load_rdb(*server_config, *store);
   } catch (const std::exception& e) {
@@ -84,14 +85,14 @@ int main(int argc, char** argv) {
     return EXIT_FAILURE;
   }
 
-  // 4. Initialize the TCP listening socket.
+  // 5. Initialize the TCP listening socket.
   Socket listen_socket;
 
   if (!initialize_listener(listen_socket, server_config->listen_port)) {
     return EXIT_FAILURE;
   }
 
-  // 5. Initialize the upstream replication connection.
+  // 6. Initialize the upstream replication connection.
   // The socket remains empty when running as a master.
   // The socket is constructed when running as a replica.
   std::optional<Socket> upstream_socket;
@@ -100,7 +101,7 @@ int main(int argc, char** argv) {
     return EXIT_FAILURE;
   }
 
-  // 6. Launch the replication worker when running as a replica.
+  // 7. Launch the replication worker when running as a replica.
   if (upstream_socket.has_value()) {
     start_replication_worker(std::move(*upstream_socket), store,
                              replication_state, *server_config);
@@ -108,7 +109,7 @@ int main(int argc, char** argv) {
     upstream_socket.reset();
   }
 
-  // 7. Run the server's connection accept loop.
+  // 8. Run the server's connection accept loop.
   return run_accept_loop(listen_socket, *server_config, store,
                          replication_state, replication_manager,
                          pubsub_manager);
