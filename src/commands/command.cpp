@@ -267,6 +267,19 @@ static std::string execute_keys(const std::vector<std::string>& args,
 static std::string execute_subscribe(const std::vector<std::string>& args,
                                      SubscriptionContext& subscription);
 
+// Determines whether a command is allowed in subscribed mode.
+//
+// Parameters:
+//   - command: The normalized command name in uppercase.
+//
+// Requires:
+//   - command is already normalized to uppercase.
+//
+// Ensures:
+//   - Returns true if the command is permitted in subscribed mode.
+//   - Returns false otherwise.
+static bool is_allowed_in_subscribed_mode(const std::string& command);
+
 // ============================================================
 // Public Command Dispatcher
 // ============================================================
@@ -296,6 +309,11 @@ CommandResult execute_command(const std::vector<std::string>& args,
     transaction.queued_commands.push_back(args);
 
     return {"+QUEUED\r\n"};
+  }
+
+  if (subscription && subscription->is_subscribed() &&
+      !is_allowed_in_subscribed_mode(args[0])) {
+    return {"-ERR Can't execute '" + args[0] + "' in subscribed mode\r\n"};
   }
 
   switch (command) {
@@ -1099,6 +1117,13 @@ static std::string execute_subscribe(const std::vector<std::string>& args,
   subscription.channels.insert(channel);
 
   return resp::encode_subscribe_response(channel, subscription.channels.size());
+}
+
+static bool is_allowed_in_subscribed_mode(const std::string& command) {
+  const std::string cmd = normalize(command);
+
+  return cmd == "SUBSCRIBE" || cmd == "UNSUBSCRIBE" || cmd == "PSUBSCRIBE" ||
+         cmd == "PUNSUBSCRIBE" || cmd == "PING" || cmd == "QUIT";
 }
 
 }  // namespace miniredis

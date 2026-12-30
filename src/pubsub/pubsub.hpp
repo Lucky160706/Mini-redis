@@ -11,16 +11,14 @@ namespace miniredis {
 // Stores the subscription state of a single client connection.
 struct SubscriptionContext {
   std::unordered_set<std::string> channels;  // Stores subscribed channel names
+
+  // Returns whether the client has at least one active subscription.
+  //
+  // Ensures:
+  //   - Returns true if at least one channel is subscribed.
+  //   - Does not modify the subscription state.
+  bool is_subscribed() const { return !channels.empty(); }
 };
-
-// // Manages channel subscriptions and subscriber connections.
-// class PubSubManager {
-//     public:
-//         // Public APIs will be introduced in later tasks.
-
-//     private:
-//         // Declare the required data structures here.
-// }
 
 }  // namespace miniredis
 
