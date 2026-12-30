@@ -2,6 +2,7 @@
 #define AOF_H
 
 #include <filesystem>
+#include <fstream>
 
 #include "../config/config.hpp"
 
