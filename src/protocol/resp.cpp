@@ -189,4 +189,11 @@ std::string encode_subscribe_response(const std::string& channel,
          encode_bulk_string(channel) + encode_integer(count);
 }
 
+std::string encode_subscription_response(const std::string& action,
+                                         const std::string& channel,
+                                         std::size_t count) {
+  return "*3\r\n" + encode_bulk_string(action) + encode_bulk_string(channel) +
+         encode_integer(count);
+}
+
 }  // namespace miniredis::resp

@@ -36,6 +36,7 @@ enum class CommandType {
   KEYS,
   SUBSCRIBE,
   PUBLISH,
+  UNSUBSCRIBE,
   UNKNOWN
 };
 
@@ -293,6 +294,22 @@ static std::string execute_subscribe(
 static std::string execute_publish(const std::vector<std::string>& args,
                                    PubSubManager& pubsub_manager);
 
+// Removes a channel subscription and returns a RESP acknowledgement.
+//
+// Parameters:
+//   - args: The UNSUBSCRIBE command and channel name.
+//   - subscription: The client's local subscription state.
+//   - pubsub_manager: The shared subscription registry.
+//
+// Ensures:
+//   - Removes the subscription from both local and shared state.
+//   - Preserves all other channel subscriptions.
+//   - Returns the remaining subscription count.
+//   - Does not close the client's socket.
+static std::string execute_unsubscribe(const std::vector<std::string>& args,
+                                       SubscriptionContext& subscription,
+                                       PubSubManager& pubsub_manager);
+
 // Determines whether a command is allowed in subscribed mode.
 //
 // Parameters:
@@ -450,6 +467,13 @@ CommandResult execute_command(
 
       return {execute_publish(args, *pubsub_manager)};
 
+    case CommandType::UNSUBSCRIBE:
+      if (!subscription || !pubsub_manager) {
+        return {"-ERR Pub/Sub unavailable\r\n"};
+      }
+
+      return {execute_unsubscribe(args, *subscription, *pubsub_manager)};
+
     case CommandType::UNKNOWN:
     default:
       return {"-ERR unknown command\r\n"};
@@ -538,6 +562,8 @@ static CommandType parse_command_type(std::string_view command) {
     return CommandType::SUBSCRIBE;
   } else if (normalized == "PUBLISH") {
     return CommandType::PUBLISH;
+  } else if (normalized == "UNSUBSCRIBE") {
+    return CommandType::UNSUBSCRIBE;
   }
 
   return CommandType::UNKNOWN;
@@ -1171,7 +1197,8 @@ static std::string execute_subscribe(
 
   pubsub_manager.subscribe(subscription.client_id, connection_socket, channel);
 
-  return resp::encode_subscribe_response(channel, subscription.channels.size());
+  return resp::encode_subscription_response("subscribe", channel,
+                                            subscription.channels.size());
 }
 
 static std::string execute_publish(const std::vector<std::string>& args,
@@ -1187,6 +1214,24 @@ static std::string execute_publish(const std::vector<std::string>& args,
   const std::string& message = args[2];
 
   return resp::encode_integer(pubsub_manager.publish(channel, message));
+}
+
+// Removes a channel subscription and returns a RESP acknowledgement.
+static std::string execute_unsubscribe(const std::vector<std::string>& args,
+                                       SubscriptionContext& subscription,
+                                       PubSubManager& pubsub_manager) {
+  if (args.size() != 2) {
+    return "-ERR wrong number of arguments for 'UNSUBSCRIBE' command\r\n";
+  }
+
+  const std::string& channel = args[1];
+
+  pubsub_manager.unsubscribe(subscription.client_id, channel);
+
+  subscription.channels.erase(channel);
+
+  return resp::encode_subscription_response("unsubscribe", channel,
+                                            subscription.channels.size());
 }
 
 static bool is_allowed_in_subscribed_mode(const std::string& command) {

@@ -46,45 +46,50 @@ void PubSubManager::remove_client(const SubscriptionContext& subscription) {
 
 std::size_t PubSubManager::publish(const std::string& channel,
                                    const std::string& message) const {
-  std::vector<std::shared_ptr<Socket>> recipients;
+  std::lock_guard lk(mutex_);
 
-  {
-    std::lock_guard lk(mutex_);
+  const auto it = channels_.find(channel);
 
-    const auto it = channels_.find(channel);
-
-    if (it == channels_.end()) {
-      return 0;
-    }
-
-    const auto& clients = it->second;
-
-    recipients.reserve(clients.size());
-
-    for (const ClientId client_id : clients) {
-      const auto socket_it = client_sockets_.find(client_id);
-
-      if (socket_it == client_sockets_.end()) {
-        continue;
-      }
-
-      if (auto socket = socket_it->second.lock()) {
-        recipients.push_back(std::move(socket));
-      }
-    }
+  if (it == channels_.end()) {
+    return 0;
   }
+
+  const auto& clients = it->second;
 
   const std::string payload = resp::encode_array({"message", channel, message});
 
-  std::size_t delivered = 0;
+  for (const ClientId client_id : clients) {
+    const auto socket_it = client_sockets_.find(client_id);
 
-  for (const auto& socket : recipients) {
-    if (socket->send_all(payload)) {
-      ++delivered;
+    if (socket_it == client_sockets_.end()) {
+      continue;
+    }
+
+    if (auto socket = socket_it->second.lock()) {
+      socket->send_all(payload);
     }
   }
 
-  return delivered;
+  return clients.size();
+}
+
+void PubSubManager::unsubscribe(ClientId client_id,
+                                const std::string& channel) {
+  std::lock_guard lk(mutex_);
+
+  const auto it = channels_.find(channel);
+
+  if (it == channels_.end()) {
+    return;
+  }
+
+  auto& clients = it->second;
+
+  clients.erase(client_id);
+
+  if (clients.empty()) {
+    channels_.erase(it);
+  }
 }
 
 }  // namespace miniredis

@@ -49,6 +49,20 @@ class PubSubManager {
   std::size_t publish(const std::string& channel,
                       const std::string& message) const;
 
+  // Removes a client's subscription to the specified channel.
+  //
+  // Parameters:
+  //   - client_id: The unique identifier of the client.
+  //   - channel: The channel to unsubscribe from.
+  //
+  // Ensures:
+  //   - Removes the client from the specified channel.
+  //   - Removes the channel record if no subscribers remain.
+  //   - Does nothing if the subscription does not exist.
+  //   - Preserves the client's other subscriptions.
+  //   - Does not close the client's socket.
+  void unsubscribe(ClientId client_id, const std::string& channel);
+
  private:
   std::unordered_map<std::string, std::unordered_set<ClientId>> channels_;
 
