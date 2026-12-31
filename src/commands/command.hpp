@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../config/config.hpp"
+#include "../persistence/aof.hpp"
 #include "../persistence/rdb.hpp"
 #include "../protocol/resp.hpp"
 #include "../pubsub/pubsub.hpp"

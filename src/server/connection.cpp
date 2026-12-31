@@ -56,6 +56,15 @@ void handle_connection(
                         *replication_state, replication_manager.get(),
                         &subscription, pubsub_manager.get(), connection_socket);
 
+    // Persist modifying commands before acknowledging the client.
+    if (result.should_propagate) {
+      if (!append_aof_command(server_config, args)) {
+        connection_socket->send_all("-ERR AOF persistence failed\r\n");
+        continue;
+      }
+    }
+
+    // Propagate modifying commands to replicas.
     if (server_config.role == ServerRole::MASTER && result.should_propagate) {
       replication_manager->propagate(resp::encode_array(args),
                                      *replication_state);
