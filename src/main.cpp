@@ -79,6 +79,14 @@ int main(int argc, char** argv) {
 
   // 4. Restore persisted database contents.
   try {
+    if (server_config->appendonly == "yes") {
+      if (!load_aof(*server_config, *store)) {
+        std::cerr << "Failed to load AOF\n";
+        return EXIT_FAILURE;
+      }
+    } else {
+      load_rdb(*server_config, *store);
+    }
     load_rdb(*server_config, *store);
   } catch (const std::exception& e) {
     std::cerr << "Failed to load RDB: " << e.what() << '\n';

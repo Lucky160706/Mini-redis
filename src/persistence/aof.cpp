@@ -99,6 +99,63 @@ bool append_aof_command(const ServerConfig& config,
   return success;
 }
 
+std::optional<std::string> read_aof_file(const ServerConfig& config) {
+  const auto aof_path = get_active_aof_file_path(config);
+
+  if (!aof_path.has_value()) {
+    return std::nullopt;
+  }
+
+  std::ifstream file(aof_path.value(), std::ios::binary);
+
+  if (!file.is_open()) {
+    return std::nullopt;
+  }
+
+  std::string contents{std::istreambuf_iterator<char>(file),
+                       std::istreambuf_iterator<char>()};
+
+  return contents;
+}
+
+bool load_aof(const ServerConfig& config, Store& store) {
+  if (config.appendonly != "yes") {
+    return true;
+  }
+
+  std::optional<std::string> contents = read_aof_file(config);
+
+  if (!contents.has_value()) {
+    return false;
+  }
+
+  TransactionContext transaction;
+  ReplicationState replication;
+
+  std::string_view remaining(*contents);
+
+  while (!remaining.empty()) {
+    const auto result = resp::parse_next_request(remaining);
+
+    if (result.status != resp::ParseStatus::COMPLETE ||
+        result.bytes_consumed == 0 ||
+        result.bytes_consumed > remaining.size()) {
+      return false;
+    }
+
+    const CommandResult command =
+        execute_command(result.args, store, transaction, config, replication);
+
+    if (!command.response.empty() && command.response.front() == '-') {
+      return false;
+    }
+
+    remaining.remove_prefix(result.bytes_consumed);
+  }
+
+  return true;
+}
+
 // Writes the entire payload, handling partial writes and interruptions.
 static bool write_all(int fd, std::string_view payload) {
   std::size_t total_written = 0;

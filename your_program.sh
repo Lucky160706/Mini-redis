@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 
-clang++ -std=c++20 -Wall -Wextra \
+g++ -std=c++20 -Wall -Wextra \
   src/main.cpp \
   src/network/socket.cpp \
   src/protocol/resp.cpp \
@@ -14,6 +14,7 @@ clang++ -std=c++20 -Wall -Wextra \
   src/pubsub/pubsub.cpp \
   src/storage/sorted_set.cpp \
   src/persistence/aof.cpp \
+  src/server/server.cpp \
   -o redis
 
 exec ./redis "$@"
